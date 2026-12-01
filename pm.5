@@ -1,0 +1,53 @@
+.Dd December 1, 2026
+.Dt PM 5
+.Os
+.Sh NAME
+.Nm pm
+.Nd password database format
+.Sh DESCRIPTION
+The
+.Xr pm 1
+database contains data encrypted with a key derived from the master password
+and a salt.
+The master password is encoded as UTF-8 without normalization.
+.Ss Format version 0x01
+A 32-byte key is derived from the master password and salt using Argon2id
+version 1.3 with 256 MiB of memory, 4 passes, and parallelism 1.
+The Argon2id secret and associated data inputs are empty.
+The data is encrypted with XChaCha20-Poly1305 using the derived key and
+nonce.
+The 44-byte header is used as additional authenticated data.
+The salt and nonce are generated using a cryptographically secure random
+number generator.
+A new salt is generated when the database is created or the master password
+changes.
+A new nonce is generated for each encryption.
+.Pp
+The file layout is as follows, where N is the length of the encrypted data:
+.Bl -tag -width Ds
+.It Bytes 0\(en2
+Magic bytes
+.Li PMD .
+.It Byte 3
+Format version:
+.Li 0x01 .
+.It Bytes 4\(en19
+Random 16-byte salt.
+.It Bytes 20\(en43
+Random 24-byte nonce.
+.It Offset 44
+Encrypted user data, N bytes.
+.It Offset 44 + N
+16-byte authentication tag.
+.El
+.Pp
+The decrypted data consists of entries containing an entry name, username,
+password, TOTP secret, and notes, in that order.
+Each field is preceded by its byte length as an unsigned 16-bit big-endian
+integer and is stored without padding.
+Entry names must be non-empty and unique.
+For the remaining fields, a zero length indicates that the field is absent.
+Text fields are encoded as UTF-8 without NUL bytes.
+The TOTP secret is stored as binary data.
+.Sh SEE ALSO
+.Xr pm 1
