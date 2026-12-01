@@ -11,7 +11,8 @@
 .Sh DESCRIPTION
 .Nm
 stores named entries in an encrypted database protected by a master password.
-The master password must not be empty.
+The master password must be non-empty and is limited to 1024 bytes.
+.Pp
 Each entry has a unique, non-empty name.
 Names are limited to 255 bytes.
 Uppercase ASCII letters in names are converted to lowercase.
