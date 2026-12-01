@@ -6,7 +6,7 @@ CC=		cc
 CFLAGS=		-std=c17 -O2 -Werror=declaration-after-statement
 CPPFLAGS=
 LDFLAGS=
-LDLIBS=
+LDLIBS=		-lsodium
 
 PREFIX=		/usr/local
 BINDIR=		$(PREFIX)/bin

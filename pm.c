@@ -1,4 +1,5 @@
 #include <err.h>
+#include <sodium.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -51,6 +52,9 @@ main(int argc, char *argv[])
 	const char *cmd;
 	char buf[NAME_MAX_LEN + 1];
 	char *name;
+
+	if (sodium_init() < 0)
+		errx(1, "failed to initialize libsodium");
 
 	if (argc < 2)
 		goto usage;
