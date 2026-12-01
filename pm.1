@@ -13,7 +13,9 @@
 stores named entries in an encrypted database protected by a master password.
 The master password must not be empty.
 Each entry has a unique, non-empty name.
-Names may contain only lowercase ASCII letters, digits, and the characters
+Names are limited to 255 bytes.
+Uppercase ASCII letters in names are converted to lowercase.
+Names may contain only ASCII letters, digits, and the characters
 .Ql \&. ,
 .Ql - ,
 .Ql _ ,
