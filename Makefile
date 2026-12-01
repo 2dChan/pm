@@ -3,7 +3,7 @@ SRCS=		pm.c
 OBJS=		$(SRCS:.c=.o)
 
 CC=		cc
-CFLAGS=		-std=c17 -O2
+CFLAGS=		-std=c17 -O2 -Werror=declaration-after-statement
 CPPFLAGS=
 LDFLAGS=
 LDLIBS=
