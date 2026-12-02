@@ -23,6 +23,7 @@ struct db {
 
 int	dblock(void);
 int	dbunlock(int);
+void	dbinit(struct db *);
 int	dbread(struct db *);
 
 #endif

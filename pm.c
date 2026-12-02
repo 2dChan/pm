@@ -153,7 +153,8 @@ addentry(char *name)
 			ch = getchar();
 		if (first != 'y' && first != 'Y')
 			errx(1, "database creation declined");
-		errx(1, "database creation not implemented");
+		dbinit(&db);
+		break;
 	}
 
 	if (dbunlock(lockfd) == -1)

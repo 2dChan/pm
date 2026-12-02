@@ -102,6 +102,17 @@ dbunlock(int fd)
 	return close(fd);
 }
 
+/* Initialize a new database in memory. */
+void
+dbinit(struct db *db)
+{
+	memset(db->header, 0, sizeof(db->header));
+	memcpy(db->header, DB_MAGIC, sizeof(DB_MAGIC) - 1);
+	db->header[DB_VERSION_OFFSET] = DB_VERSION;
+	randombytes_buf(db->header + DB_SALT_OFFSET, crypto_pwhash_SALTBYTES);
+	db->len = 0;
+}
+
 /*
  * Read the database file without decrypting it.
  * Return 1 if it is absent, -1 on error, or 0 on success.
