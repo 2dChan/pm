@@ -1,4 +1,5 @@
 #include <sys/types.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 
 #include <errno.h>
@@ -11,7 +12,29 @@
 
 #include "db.h"
 
+static int	dbpath(char *, size_t, const char *);
 static ssize_t	readupto(int, unsigned char *, size_t);
+
+static int
+dbpath(char *path, size_t size, const char *suffix)
+{
+	const char *home;
+	int ret;
+
+	home = getenv("HOME");
+	if (home == NULL || *home == '\0') {
+		errno = EINVAL;
+		return -1;
+	}
+	ret = snprintf(path, size, "%s/.pm%s", home, suffix);
+	if (ret < 0)
+		return -1;
+	if ((size_t)ret >= size) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	return 0;
+}
 
 static ssize_t
 readupto(int fd, unsigned char *buf, size_t size)
@@ -39,6 +62,46 @@ readupto(int fd, unsigned char *buf, size_t size)
 	return (ssize_t)len;
 }
 
+int
+dblock(void)
+{
+	char path[PATH_MAX];
+	struct stat st;
+	int fd, save_errno;
+
+	if (dbpath(path, sizeof(path), "") == -1)
+		return -1;
+	if (mkdir(path, 0700) == -1 && errno != EEXIST)
+		return -1;
+	if (dbpath(path, sizeof(path), "/db.lock") == -1)
+		return -1;
+	fd = open(path, O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC,
+	    0600);
+	if (fd == -1)
+		return -1;
+	if (fstat(fd, &st) == -1)
+		goto fail;
+	if (!S_ISREG(st.st_mode)) {
+		errno = EINVAL;
+		goto fail;
+	}
+	if (flock(fd, LOCK_EX) == -1)
+		goto fail;
+	return fd;
+
+fail:
+	save_errno = errno;
+	close(fd);
+	errno = save_errno;
+	return -1;
+}
+
+int
+dbunlock(int fd)
+{
+	return close(fd);
+}
+
 /*
  * Read the database file without decrypting it.
  * Return 1 if it is absent, -1 on error, or 0 on success.
@@ -48,23 +111,12 @@ dbread(struct db *db)
 {
 	char path[PATH_MAX];
 	struct stat st;
-	const char *home;
 	ssize_t n;
-	int fd, ret, save_errno;
+	int fd, save_errno;
 	unsigned char extra;
 
-	home = getenv("HOME");
-	if (home == NULL || *home == '\0') {
-		errno = EINVAL;
+	if (dbpath(path, sizeof(path), "/db") == -1)
 		return -1;
-	}
-	ret = snprintf(path, sizeof(path), "%s/.pm/db", home);
-	if (ret < 0)
-		return -1;
-	if ((size_t)ret >= sizeof(path)) {
-		errno = ENAMETOOLONG;
-		return -1;
-	}
 	fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
 	if (fd == -1) {
 		if (errno == ENOENT)

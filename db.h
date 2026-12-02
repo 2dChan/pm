@@ -21,6 +21,8 @@ struct db {
 	size_t		len;
 };
 
+int	dblock(void);
+int	dbunlock(int);
 int	dbread(struct db *);
 
 #endif

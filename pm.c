@@ -138,7 +138,10 @@ static void
 addentry(char *name)
 {
 	static struct db db;
-	int ch, first;
+	int ch, first, lockfd;
+
+	if ((lockfd = dblock()) == -1)
+		err(1, "lock database");
 
 	switch (dbread(&db)) {
 	case -1:
@@ -152,6 +155,10 @@ addentry(char *name)
 			errx(1, "database creation declined");
 		errx(1, "database creation not implemented");
 	}
+
+	if (dbunlock(lockfd) == -1)
+		err(1, "unlock database");
+
 	errx(1, "add not implemented");
 }
 
