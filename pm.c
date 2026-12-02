@@ -16,7 +16,7 @@ static int		getname(char *, size_t);
 static int		normalizename(char *);
 static void		entryname(char *, size_t, int, char **);
 static void		derivekey(unsigned char *, const unsigned char *, int);
-static void		addentry(char *);
+static int		addentry(char *);
 static _Noreturn void	usage(void);
 
 static int
@@ -134,10 +134,11 @@ derivekey(unsigned char *key, const unsigned char *salt, int confirm)
 	}
 }
 
-static void
+static int
 addentry(char *name)
 {
 	static struct db db;
+	unsigned char key[KEY_LEN];
 	int ch, first, lockfd;
 
 	if ((lockfd = dblock()) == -1)
@@ -157,10 +158,12 @@ addentry(char *name)
 		break;
 	}
 
+	errx(1, "add not implemented");
+
 	if (dbunlock(lockfd) == -1)
 		err(1, "unlock database");
 
-	errx(1, "add not implemented");
+	return 0;
 }
 
 static _Noreturn void
@@ -186,7 +189,7 @@ main(int argc, char *argv[])
 	cmd = argv[1];
 	if (strcmp(cmd, "add") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);
-		addentry(name);
+		return addentry(name);
 	}
 	if (strcmp(cmd, "get") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);
