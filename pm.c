@@ -1,12 +1,16 @@
 #include <err.h>
+#include <readpassphrase.h>
 #include <sodium.h>
 #include <stdio.h>
 #include <string.h>
 
 #define NAME_MAX_LEN 255
+#define PASSWORD_MAX_LEN 1024
+#define KEY_LEN crypto_aead_xchacha20poly1305_ietf_KEYBYTES
 
 static void	 getname(char *);
 static int	 normalizename(char *);
+static void	 derivekey(unsigned char *, const unsigned char *, int);
 
 static void
 getname(char *buf)
@@ -44,6 +48,59 @@ normalizename(char *name)
 		return 0;
 	}
 	return 1;
+}
+
+static void
+derivekey(unsigned char *key, const unsigned char *salt, int confirm)
+{
+	const unsigned long long opslimit = 4;
+	const size_t memlimit = 256U * 1024 * 1024;
+	const char *p = confirm ? "New master password: " : "Master password: ";
+	char pass[PASSWORD_MAX_LEN + 2], pass2[PASSWORD_MAX_LEN + 2];
+	size_t len;
+	int res;
+
+	if (readpassphrase(p, pass, sizeof(pass), RPP_REQUIRE_TTY) == NULL) {
+		sodium_memzero(pass, sizeof(pass));
+		errx(1, "failed to read master password");
+	}
+	len = strlen(pass);
+	if (len == 0) {
+		sodium_memzero(pass, sizeof(pass));
+		sodium_memzero(&len, sizeof(len));
+		errx(1, "master password must not be empty");
+	}
+	if (len > PASSWORD_MAX_LEN) {
+		sodium_memzero(pass, sizeof(pass));
+		sodium_memzero(&len, sizeof(len));
+		errx(1, "master password is too long");
+	}
+
+	if (confirm) {
+		if (readpassphrase("Confirm master password: ", pass2,
+		    sizeof(pass2), RPP_REQUIRE_TTY) == NULL) {
+			sodium_memzero(pass, sizeof(pass));
+			sodium_memzero(pass2, sizeof(pass2));
+			sodium_memzero(&len, sizeof(len));
+			errx(1, "failed to read master password");
+		}
+		if (strcmp(pass, pass2) != 0) {
+			sodium_memzero(pass, sizeof(pass));
+			sodium_memzero(pass2, sizeof(pass2));
+			sodium_memzero(&len, sizeof(len));
+			errx(1, "master passwords do not match");
+		}
+		sodium_memzero(pass2, sizeof(pass2));
+	}
+
+	res = crypto_pwhash(key, KEY_LEN, pass, len, salt, opslimit, memlimit,
+	    crypto_pwhash_ALG_ARGON2ID13);
+	sodium_memzero(pass, sizeof(pass));
+	sodium_memzero(&len, sizeof(len));
+	if (res != 0) {
+		sodium_memzero(key, KEY_LEN);
+		errx(1, "failed to derive database key");
+	}
 }
 
 int
