@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "db.h"
+
 #define NAME_MAX_LEN 255
 #define PASSWORD_MAX_LEN 1024
 #define KEY_LEN crypto_aead_xchacha20poly1305_ietf_KEYBYTES
@@ -14,6 +16,7 @@ static int		getname(char *, size_t);
 static int		normalizename(char *);
 static void		entryname(char *, size_t, int, char **);
 static void		derivekey(unsigned char *, const unsigned char *, int);
+static void		addentry(char *);
 static _Noreturn void	usage(void);
 
 static int
@@ -131,6 +134,27 @@ derivekey(unsigned char *key, const unsigned char *salt, int confirm)
 	}
 }
 
+static void
+addentry(char *name)
+{
+	static struct db db;
+	int ch, first;
+
+	switch (dbread(&db)) {
+	case -1:
+		err(1, "read database");
+	case 1:
+		fprintf(stderr, "Database not found. Create it? [y/N] ");
+		first = ch = getchar();
+		while (ch != '\n' && ch != EOF)
+			ch = getchar();
+		if (first != 'y' && first != 'Y')
+			errx(1, "database creation declined");
+		errx(1, "database creation not implemented");
+	}
+	errx(1, "add not implemented");
+}
+
 static _Noreturn void
 usage(void)
 {
@@ -154,7 +178,7 @@ main(int argc, char *argv[])
 	cmd = argv[1];
 	if (strcmp(cmd, "add") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);
-		errx(1, "add not implemented");
+		addentry(name);
 	}
 	if (strcmp(cmd, "get") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);

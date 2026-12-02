@@ -1,5 +1,5 @@
 PROG=		pm
-SRCS=		pm.c
+SRCS=		pm.c db.c
 OBJS=		$(SRCS:.c=.o)
 
 CC=		cc
@@ -18,6 +18,8 @@ all: $(PROG)
 
 $(PROG): $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
+
+$(OBJS): db.h
 
 .c.o:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@

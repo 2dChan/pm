@@ -36,7 +36,7 @@ Random 16-byte salt.
 .It Bytes 20\(en43
 Random 24-byte nonce.
 .It Offset 44
-Encrypted user data, N bytes.
+Encrypted user data, N bytes, up to 16 MiB.
 .It Offset 44 + N
 16-byte authentication tag.
 .El

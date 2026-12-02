@@ -59,6 +59,10 @@ Change the database master password.
 .It Pa ~/.pm/db
 Password database; see
 .Xr pm 5 .
+The database file must not be a symbolic link.
+The
+.Pa ~/.pm
+directory may be a symbolic link.
 .It Pa ~/.pm/db.lock
 Lock file for concurrent access to the database.
 .It Pa ~/.pm/db.tmp
