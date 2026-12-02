@@ -3,7 +3,9 @@ SRCS=		pm.c
 OBJS=		$(SRCS:.c=.o)
 
 CC=		cc
-CFLAGS=		-std=c17 -O2 -Werror=declaration-after-statement
+CFLAGS=		-std=c17 -O2 -Wall -Wpointer-arith -Wuninitialized \
+		-Wstrict-prototypes -Wmissing-prototypes -Wunused \
+		-Wsign-compare -Wshadow -Werror=declaration-after-statement
 CPPFLAGS=
 LDFLAGS=
 LDLIBS=		-lsodium
