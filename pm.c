@@ -1,33 +1,47 @@
 #include <err.h>
+#include <errno.h>
 #include <readpassphrase.h>
 #include <sodium.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define NAME_MAX_LEN 255
 #define PASSWORD_MAX_LEN 1024
 #define KEY_LEN crypto_aead_xchacha20poly1305_ietf_KEYBYTES
 
-static void	 getname(char *);
-static int	 normalizename(char *);
-static void	 derivekey(unsigned char *, const unsigned char *, int);
+static int		getname(char *, size_t);
+static int		normalizename(char *);
+static void		entryname(char *, size_t, int, char **);
+static void		derivekey(unsigned char *, const unsigned char *, int);
+_Noreturn static void	usage(void);
 
-static void
-getname(char *buf)
+static int
+getname(char *buf, size_t size)
 {
 	size_t len;
 	int ch;
 
+	if (size == 0) {
+		errno = EINVAL;
+		return -1;
+	}
+
 	fprintf(stderr, "Name: ");
 	len = 0;
 	while ((ch = fgetc(stdin)) != EOF && ch != '\n') {
-		if (ch == '\0' || len >= NAME_MAX_LEN)
-			errx(1, "invalid entry name");
+		if (ch == '\0' || len >= size - 1) {
+			errno = EINVAL;
+			return -1;
+		}
 		buf[len++] = ch;
 	}
-	if (ferror(stdin) || (ch == EOF && len == 0))
-		errx(1, "failed to read entry name");
+	if (ferror(stdin) || (ch == EOF && len == 0)) {
+		errno = EIO;
+		return -1;
+	}
 	buf[len] = '\0';
+	return 0;
 }
 
 static int
@@ -48,6 +62,20 @@ normalizename(char *name)
 		return 0;
 	}
 	return 1;
+}
+
+static void
+entryname(char *name, size_t size, int argc, char **argv)
+{
+	if (argc > 1)
+		usage();
+	if (argc == 0 && getname(name, size) == -1)
+		err(1, "failed to read entry name");
+	if (argc == 1 && strlcpy(name, argv[0], size) >= size)
+		errx(1, "invalid entry name");
+
+	if (!normalizename(name))
+		errx(1, "invalid entry name");
 }
 
 static void
@@ -103,85 +131,53 @@ derivekey(unsigned char *key, const unsigned char *salt, int confirm)
 	}
 }
 
+static _Noreturn void
+usage(void)
+{
+	fprintf(stderr, "usage: pm {add|get|edit|rm} [name]\n"
+	    "       pm {ls|passwd}\n");
+	exit(1);
+}
+
 int
 main(int argc, char *argv[])
 {
 	const char *cmd;
-	char buf[NAME_MAX_LEN + 1];
-	char *name;
+	char name[NAME_MAX_LEN + 1];
 
 	if (sodium_init() < 0)
 		errx(1, "failed to initialize libsodium");
 
 	if (argc < 2)
-		goto usage;
+		usage();
 
 	cmd = argv[1];
 	if (strcmp(cmd, "add") == 0) {
-		if (argc > 3)
-			goto usage;
-		if (argc == 3)
-			name = argv[2];
-		else {
-			getname(buf);
-			name = buf;
-		}
-		if (!normalizename(name))
-			errx(1, "invalid entry name");
+		entryname(name, sizeof(name), argc - 2, argv + 2);
 		errx(1, "add not implemented");
 	}
 	if (strcmp(cmd, "get") == 0) {
-		if (argc > 3)
-			goto usage;
-		if (argc == 3)
-			name = argv[2];
-		else {
-			getname(buf);
-			name = buf;
-		}
-		if (!normalizename(name))
-			errx(1, "invalid entry name");
+		entryname(name, sizeof(name), argc - 2, argv + 2);
 		errx(1, "get not implemented");
 	}
 	if (strcmp(cmd, "edit") == 0) {
-		if (argc > 3)
-			goto usage;
-		if (argc == 3)
-			name = argv[2];
-		else {
-			getname(buf);
-			name = buf;
-		}
-		if (!normalizename(name))
-			errx(1, "invalid entry name");
+		entryname(name, sizeof(name), argc - 2, argv + 2);
 		errx(1, "edit not implemented");
 	}
 	if (strcmp(cmd, "rm") == 0) {
-		if (argc > 3)
-			goto usage;
-		if (argc == 3)
-			name = argv[2];
-		else {
-			getname(buf);
-			name = buf;
-		}
-		if (!normalizename(name))
-			errx(1, "invalid entry name");
+		entryname(name, sizeof(name), argc - 2, argv + 2);
 		errx(1, "rm not implemented");
 	}
 	if (strcmp(cmd, "ls") == 0) {
 		if (argc != 2)
-			goto usage;
+			usage();
 		errx(1, "ls not implemented");
 	}
 	if (strcmp(cmd, "passwd") == 0) {
 		if (argc != 2)
-			goto usage;
+			usage();
 		errx(1, "passwd not implemented");
 	}
 
-usage:
-	fprintf(stderr, "usage: pm {add|get|edit|rm} [name]\n"
-	    "       pm {ls|passwd}\n");
-	return 1;
+	usage();
 }
