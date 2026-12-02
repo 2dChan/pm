@@ -23,6 +23,8 @@ struct db {
 
 int	dblock(void);
 int	dbunlock(int);
+int	dbdecrypt(struct db *, const unsigned char *);
+int	dbencrypt(struct db *, const unsigned char *);
 void	dbinit(struct db *);
 int	dbread(struct db *);
 

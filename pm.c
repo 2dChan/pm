@@ -147,6 +147,14 @@ addentry(char *name)
 	switch (dbread(&db)) {
 	case -1:
 		err(1, "read database");
+	case 0:
+		derivekey(key, db.header + DB_SALT_OFFSET, 0);
+		if (dbdecrypt(&db, key) == -1) {
+			sodium_memzero(key, sizeof(key));
+			sodium_memzero(db.data, sizeof(db.data));
+			errx(1, "invalid password or corrupted database");
+		}
+		break;
 	case 1:
 		fprintf(stderr, "Database not found. Create it? [y/N] ");
 		first = ch = getchar();
@@ -155,8 +163,12 @@ addentry(char *name)
 		if (first != 'y' && first != 'Y')
 			errx(1, "database creation declined");
 		dbinit(&db);
+		derivekey(key, db.header + DB_SALT_OFFSET, 1);
 		break;
 	}
+
+	sodium_memzero(key, sizeof(key));
+	sodium_memzero(db.data, db.len);
 
 	errx(1, "add not implemented");
 

@@ -102,7 +102,45 @@ dbunlock(int fd)
 	return close(fd);
 }
 
-/* Initialize a new database in memory. */
+int
+dbdecrypt(struct db *db, const unsigned char *key)
+{
+	unsigned long long len;
+
+	if (db->len < DB_TAG_LEN || db->len > sizeof(db->data)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	if (crypto_aead_xchacha20poly1305_ietf_decrypt(db->data, &len, NULL,
+	    db->data, db->len, db->header, sizeof(db->header),
+	    db->header + DB_NONCE_OFFSET, key) != 0)
+		return -1;
+	db->len = (size_t)len;
+	return 0;
+}
+
+int
+dbencrypt(struct db *db, const unsigned char *key)
+{
+	unsigned long long len;
+
+	if (db->len > DB_CIPHERTEXT_MAX_LEN) {
+		errno = EFBIG;
+		return -1;
+	}
+
+	randombytes_buf(db->header + DB_NONCE_OFFSET,
+	    crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+	if (crypto_aead_xchacha20poly1305_ietf_encrypt(db->data, &len,
+	    db->data, db->len, db->header, sizeof(db->header), NULL,
+	    db->header + DB_NONCE_OFFSET, key) != 0)
+		return -1;
+	db->len = (size_t)len;
+	return 0;
+}
+
+/* Initialize a new unencrypted database in memory. */
 void
 dbinit(struct db *db)
 {
