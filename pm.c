@@ -14,7 +14,7 @@ static int		getname(char *, size_t);
 static int		normalizename(char *);
 static void		entryname(char *, size_t, int, char **);
 static void		derivekey(unsigned char *, const unsigned char *, int);
-_Noreturn static void	usage(void);
+static _Noreturn void	usage(void);
 
 static int
 getname(char *buf, size_t size)
@@ -81,10 +81,10 @@ entryname(char *name, size_t size, int argc, char **argv)
 static void
 derivekey(unsigned char *key, const unsigned char *salt, int confirm)
 {
+	char pass[PASSWORD_MAX_LEN + 2], pass2[PASSWORD_MAX_LEN + 2];
 	const unsigned long long opslimit = 4;
 	const size_t memlimit = 256U * 1024 * 1024;
 	const char *p = confirm ? "New master password: " : "Master password: ";
-	char pass[PASSWORD_MAX_LEN + 2], pass2[PASSWORD_MAX_LEN + 2];
 	size_t len;
 	int res;
 
@@ -142,8 +142,8 @@ usage(void)
 int
 main(int argc, char *argv[])
 {
-	const char *cmd;
 	char name[NAME_MAX_LEN + 1];
+	const char *cmd;
 
 	if (sodium_init() < 0)
 		errx(1, "failed to initialize libsodium");
