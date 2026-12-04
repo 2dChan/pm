@@ -293,9 +293,12 @@ invalid:
 	return -1;
 }
 
-/* Find a name and optional insertion position in a decrypted database. */
+/*
+ * Find a name in a decrypted database and return its offset.
+ * If absent, return the insertion offset.
+ */
 static int
-dbscan(const struct db *db, struct field target, size_t *insert)
+dbscan(const struct db *db, struct field target, size_t *offset)
 {
 	struct field f;
 	size_t i, off, pos;
@@ -309,8 +312,10 @@ dbscan(const struct db *db, struct field target, size_t *insert)
 		if (readfield(db, &off, &f) == -1)
 			return -1;
 		cmp = namecmp(f, target);
-		if (cmp == 0)
+		if (cmp == 0) {
+			*offset = (size_t)(f.data - db->data) - FIELD_LEN_SIZE;
 			return 1;
+		}
 		if (cmp > 0) {
 			pos = (size_t)(f.data - db->data) - FIELD_LEN_SIZE;
 			break;
@@ -321,8 +326,7 @@ dbscan(const struct db *db, struct field target, size_t *insert)
 				return -1;
 		}
 	}
-	if (insert != NULL)
-		*insert = pos;
+	*offset = pos;
 	return 0;
 
 invalid:
@@ -580,11 +584,39 @@ done:
 	return res;
 }
 
+/* Retrieve fields as views: 1 if found, 0 if absent, -1 on error. */
+int
+dbget(const struct db *db, const char *name, struct entry *entry)
+{
+	struct field target;
+	size_t off;
+	int res;
+
+	if (name == NULL || entry == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	target.data = (const unsigned char *)name;
+	target.len = strlen(name);
+	res = dbscan(db, target, &off);
+	if (res != 1)
+		return res;
+	if (readfield(db, &off, &entry->name) == -1 ||
+	    readfield(db, &off, &entry->username) == -1 ||
+	    readfield(db, &off, &entry->password) == -1 ||
+	    readfield(db, &off, &entry->totp) == -1 ||
+	    readfield(db, &off, &entry->notes) == -1)
+		return -1;
+	return 1;
+}
+
 /* Search a decrypted database: 1 if found, 0 if absent, -1 on error. */
 int
 dbfind(const struct db *db, const char *name)
 {
 	struct field t;
+	size_t offset;
 
 	if (name == NULL) {
 		errno = EINVAL;
@@ -592,5 +624,5 @@ dbfind(const struct db *db, const char *name)
 	}
 	t.data = (const unsigned char *)name;
 	t.len = strlen(name);
-	return dbscan(db, t, NULL);
+	return dbscan(db, t, &offset);
 }

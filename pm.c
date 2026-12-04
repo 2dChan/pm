@@ -16,6 +16,7 @@ static int		normalizename(char *);
 static void		entryname(char *, size_t, int, char **);
 static int		derivekey(unsigned char *, const unsigned char *, int);
 static int		addentry(char *);
+static int		getentry(char *);
 static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
@@ -251,6 +252,58 @@ fail:
 	return 1;
 }
 
+static int
+getentry(char *name)
+{
+	static struct db db;
+	struct entry entry;
+	unsigned char key[KEY_LEN];
+	int res;
+
+	switch (dbread(&db)) {
+	case -1:
+		warn("read database");
+		goto fail;
+	case 1:
+		warnx("database not found");
+		goto fail;
+	}
+	if (derivekey(key, db.header + DB_SALT_OFFSET, 0) == -1)
+		goto fail;
+	if (dbdecrypt(&db, key) == -1) {
+		warnx("invalid password or corrupted database");
+		goto fail;
+	}
+	sodium_memzero(key, sizeof(key));
+
+	res = dbget(&db, name, &entry);
+	if (res == -1) {
+		warn("search database");
+		goto fail;
+	}
+	if (res == 0) {
+		warnx("entry not found");
+		goto fail;
+	}
+
+	res = printf("Name: %.*s\nUsername: %.*s\nPassword: %.*s\nNotes: %.*s\n",
+	    (int)entry.name.len, entry.name.data,
+	    (int)entry.username.len, entry.username.data,
+	    (int)entry.password.len, entry.password.data,
+	    (int)entry.notes.len, entry.notes.data);
+	if (res < 0 || fflush(stdout) == EOF) {
+		warn("write entry");
+		goto fail;
+	}
+	sodium_memzero(db.data, db.len);
+	return 0;
+
+fail:
+	sodium_memzero(key, sizeof(key));
+	sodium_memzero(db.data, db.len);
+	return 1;
+}
+
 static _Noreturn void
 usage(void)
 {
@@ -278,7 +331,7 @@ main(int argc, char *argv[])
 	}
 	if (strcmp(cmd, "get") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);
-		errx(1, "get not implemented");
+		return getentry(name);
 	}
 	if (strcmp(cmd, "edit") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);
