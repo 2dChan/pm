@@ -26,6 +26,10 @@ struct entry {
 #define DB_MAGIC		"PMD"
 #define DB_VERSION		1
 
+#define DB_KDF_ALG		crypto_pwhash_ALG_ARGON2ID13
+#define DB_SALT_LEN		crypto_pwhash_SALTBYTES
+#define DB_KEY_LEN		crypto_aead_xchacha20poly1305_ietf_KEYBYTES
+
 #define DB_HEADER_LEN		44
 #define DB_CIPHERTEXT_MAX_LEN	(16U * 1024 * 1024)
 #define DB_TAG_LEN		crypto_aead_xchacha20poly1305_ietf_ABYTES
@@ -42,8 +46,8 @@ struct db {
 
 int	dblock(void);
 int	dbunlock(int);
-int	dbdecrypt(struct db *, const unsigned char *);
-int	dbencrypt(struct db *, const unsigned char *);
+int	dbdecrypt(struct db *, const unsigned char [DB_KEY_LEN]);
+int	dbencrypt(struct db *, const unsigned char [DB_KEY_LEN]);
 void	dbinit(struct db *);
 int	dbread(struct db *);
 int	dbwrite(const struct db *);

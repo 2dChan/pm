@@ -375,7 +375,7 @@ dbunlock(int fd)
 }
 
 int
-dbdecrypt(struct db *db, const unsigned char *key)
+dbdecrypt(struct db *db, const unsigned char key[DB_KEY_LEN])
 {
 	unsigned long long len;
 
@@ -399,7 +399,7 @@ dbdecrypt(struct db *db, const unsigned char *key)
 }
 
 int
-dbencrypt(struct db *db, const unsigned char *key)
+dbencrypt(struct db *db, const unsigned char key[DB_KEY_LEN])
 {
 	unsigned long long len;
 
@@ -424,7 +424,7 @@ dbinit(struct db *db)
 	memset(db->header, 0, sizeof(db->header));
 	memcpy(db->header, DB_MAGIC, sizeof(DB_MAGIC) - 1);
 	db->header[DB_VERSION_OFFSET] = DB_VERSION;
-	randombytes_buf(db->header + DB_SALT_OFFSET, crypto_pwhash_SALTBYTES);
+	randombytes_buf(db->header + DB_SALT_OFFSET, DB_SALT_LEN);
 	db->len = 0;
 }
 

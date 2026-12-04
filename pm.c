@@ -9,19 +9,22 @@
 #include "db.h"
 
 #define PASSWORD_MAX_LEN 1024
-#define KEY_LEN crypto_aead_xchacha20poly1305_ietf_KEYBYTES
 
-static int		confirm(const char *);
-static int		getfield(const char *, char *, size_t);
-static int		normalizename(char *);
-static void		entryname(char *, size_t, int, char **);
-static int		derivekey(unsigned char *, const unsigned char *, int);
-static int		opendb(struct db *, unsigned char *);
-static int		savedb(struct db *, const unsigned char *);
-static int		addentry(char *);
-static int		getentry(char *);
-static int		rmentry(char *);
-static int		lsentries(void);
+static int	confirm(const char *);
+static int	getfield(const char *, char *, size_t);
+static int	normalizename(char *);
+static void	entryname(char *, size_t, int, char **);
+static int	derivekey(unsigned char [DB_KEY_LEN],
+    const unsigned char [DB_SALT_LEN],
+    int);
+static int	opendb(struct db *, unsigned char [DB_KEY_LEN]);
+static int	savedb(struct db *, const unsigned char [DB_KEY_LEN]);
+static int	addentry(char *);
+static int	getentry(char *);
+static int	rmentry(char *);
+static int	lsentries(void);
+static int	passwd(void);
+
 static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
@@ -102,7 +105,8 @@ entryname(char *name, size_t size, int argc, char **argv)
 }
 
 static int
-derivekey(unsigned char *key, const unsigned char *salt, int isnew)
+derivekey(unsigned char key[DB_KEY_LEN],
+    const unsigned char salt[DB_SALT_LEN], int isnew)
 {
 	const unsigned long long opslimit = 4;
 	const size_t memlimit = 256U * 1024 * 1024;
@@ -137,8 +141,8 @@ derivekey(unsigned char *key, const unsigned char *salt, int isnew)
 		sodium_memzero(pass2, sizeof(pass2));
 	}
 
-	if (crypto_pwhash(key, KEY_LEN, pass, len, salt, opslimit, memlimit,
-	    crypto_pwhash_ALG_ARGON2ID13) != 0) {
+	if (crypto_pwhash(key, DB_KEY_LEN, pass, len, salt, opslimit, memlimit,
+	    DB_KDF_ALG) != 0) {
 		warnx("failed to derive database key");
 		goto fail;
 	}
@@ -154,7 +158,7 @@ fail:
 }
 
 static int
-opendb(struct db *db, unsigned char *key)
+opendb(struct db *db, unsigned char key[DB_KEY_LEN])
 {
 	switch (dbread(db)) {
 	case -1:
@@ -174,7 +178,7 @@ opendb(struct db *db, unsigned char *key)
 }
 
 static int
-savedb(struct db *db, const unsigned char *key)
+savedb(struct db *db, const unsigned char key[DB_KEY_LEN])
 {
 	if (dbencrypt(db, key) == -1) {
 		warnx("encrypt database failed");
@@ -193,7 +197,7 @@ addentry(char *name)
 	static struct db db;
 	struct entry entry = { 0 };
 	int lockfd, res;
-	unsigned char key[KEY_LEN];
+	unsigned char key[DB_KEY_LEN];
 	char notes[ENTRY_NOTES_MAX_LEN + 1];
 	char password[ENTRY_PASSWORD_MAX_LEN + 2];
 	char username[ENTRY_USERNAME_MAX_LEN + 1];
@@ -296,7 +300,7 @@ getentry(char *name)
 {
 	static struct db db;
 	struct entry entry;
-	unsigned char key[KEY_LEN];
+	unsigned char key[DB_KEY_LEN];
 	int res;
 
 	if (opendb(&db, key) == -1)
@@ -339,7 +343,7 @@ static int
 rmentry(char *name)
 {
 	static struct db db;
-	unsigned char key[KEY_LEN];
+	unsigned char key[DB_KEY_LEN];
 	int lockfd, res;
 	char prompt[ENTRY_NAME_MAX_LEN + 32];
 
@@ -391,7 +395,7 @@ lsentries(void)
 	static struct db db;
 	struct field name;
 	size_t off;
-	unsigned char key[KEY_LEN];
+	unsigned char key[DB_KEY_LEN];
 	int res;
 
 	res = opendb(&db, key);
@@ -419,6 +423,42 @@ lsentries(void)
 		return 1;
 	}
 	return 0;
+}
+
+static int
+passwd(void)
+{
+	static struct db db;
+	unsigned char key[DB_KEY_LEN];
+	int lockfd;
+
+	if ((lockfd = dblock()) == -1) {
+		warn("lock database");
+		return 1;
+	}
+	if (opendb(&db, key) == -1)
+		goto fail;
+	sodium_memzero(key, sizeof(key));
+
+	randombytes_buf(db.header + DB_SALT_OFFSET, DB_SALT_LEN);
+	if (derivekey(key, db.header + DB_SALT_OFFSET, 1) == -1)
+		goto fail;
+	if (savedb(&db, key) == -1)
+		goto fail;
+	sodium_memzero(key, sizeof(key));
+
+	if (dbunlock(lockfd) == -1) {
+		warn("unlock database");
+		return 1;
+	}
+	return 0;
+
+fail:
+	sodium_memzero(key, sizeof(key));
+	sodium_memzero(db.data, db.len);
+	if (dbunlock(lockfd) == -1)
+		warn("unlock database");
+	return 1;
 }
 
 static _Noreturn void
@@ -466,7 +506,7 @@ main(int argc, char *argv[])
 	if (strcmp(cmd, "passwd") == 0) {
 		if (argc != 2)
 			usage();
-		errx(1, "passwd not implemented");
+		return passwd();
 	}
 
 	usage();
