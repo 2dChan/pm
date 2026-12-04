@@ -14,7 +14,7 @@
 static int		getfield(const char *, char *, size_t);
 static int		normalizename(char *);
 static void		entryname(char *, size_t, int, char **);
-static void		derivekey(unsigned char *, const unsigned char *, int);
+static int		derivekey(unsigned char *, const unsigned char *, int);
 static int		addentry(char *);
 static _Noreturn void	usage(void);
 
@@ -83,57 +83,57 @@ entryname(char *name, size_t size, int argc, char **argv)
 		errx(1, "invalid entry name");
 }
 
-static void
+static int
 derivekey(unsigned char *key, const unsigned char *salt, int confirm)
 {
 	const unsigned long long opslimit = 4;
 	const size_t memlimit = 256U * 1024 * 1024;
 	const char *p = confirm ? "New master password: " : "Master password: ";
 	size_t len;
-	int res;
 	char pass[PASSWORD_MAX_LEN + 2], pass2[PASSWORD_MAX_LEN + 2];
 
 	if (readpassphrase(p, pass, sizeof(pass), RPP_REQUIRE_TTY) == NULL) {
-		sodium_memzero(pass, sizeof(pass));
-		errx(1, "failed to read master password");
+		warnx("failed to read master password");
+		goto fail;
 	}
 	len = strlen(pass);
 	if (len == 0) {
-		sodium_memzero(pass, sizeof(pass));
-		sodium_memzero(&len, sizeof(len));
-		errx(1, "master password must not be empty");
+		warnx("master password must not be empty");
+		goto fail;
 	}
 	if (len > PASSWORD_MAX_LEN) {
-		sodium_memzero(pass, sizeof(pass));
-		sodium_memzero(&len, sizeof(len));
-		errx(1, "master password is too long");
+		warnx("master password is too long");
+		goto fail;
 	}
 
 	if (confirm) {
 		if (readpassphrase("Confirm master password: ", pass2,
 		    sizeof(pass2), RPP_REQUIRE_TTY) == NULL) {
-			sodium_memzero(pass, sizeof(pass));
-			sodium_memzero(pass2, sizeof(pass2));
-			sodium_memzero(&len, sizeof(len));
-			errx(1, "failed to read master password");
+			warnx("failed to read master password");
+			goto fail;
 		}
 		if (strcmp(pass, pass2) != 0) {
-			sodium_memzero(pass, sizeof(pass));
-			sodium_memzero(pass2, sizeof(pass2));
-			sodium_memzero(&len, sizeof(len));
-			errx(1, "master passwords do not match");
+			warnx("master passwords do not match");
+			goto fail;
 		}
 		sodium_memzero(pass2, sizeof(pass2));
 	}
 
-	res = crypto_pwhash(key, KEY_LEN, pass, len, salt, opslimit, memlimit,
-	    crypto_pwhash_ALG_ARGON2ID13);
+	if (crypto_pwhash(key, KEY_LEN, pass, len, salt, opslimit, memlimit,
+	    crypto_pwhash_ALG_ARGON2ID13) != 0) {
+		warnx("failed to derive database key");
+		goto fail;
+	}
 	sodium_memzero(pass, sizeof(pass));
 	sodium_memzero(&len, sizeof(len));
-	if (res != 0) {
-		sodium_memzero(key, KEY_LEN);
-		errx(1, "failed to derive database key");
-	}
+
+	return 0;
+
+fail:
+	sodium_memzero(pass, sizeof(pass));
+	sodium_memzero(pass2, sizeof(pass2));
+	sodium_memzero(&len, sizeof(len));
+	return -1;
 }
 
 static int
@@ -147,17 +147,21 @@ addentry(char *name)
 	char password[ENTRY_PASSWORD_MAX_LEN + 2];
 	char username[ENTRY_USERNAME_MAX_LEN + 1];
 
-	if ((lockfd = dblock()) == -1)
-		err(1, "lock database");
+	if ((lockfd = dblock()) == -1) {
+		warn("lock database");
+		return 1;
+	}
 
 	switch (dbread(&db)) {
 	case -1:
-		err(1, "read database");
+		warn("read database");
+		goto fail;
 	case 0:
-		derivekey(key, db.header + DB_SALT_OFFSET, 0);
+		if (derivekey(key, db.header + DB_SALT_OFFSET, 0) == -1)
+			goto fail;
 		if (dbdecrypt(&db, key) == -1) {
-			sodium_memzero(key, sizeof(key));
-			errx(1, "invalid password or corrupted database");
+			warnx("invalid password or corrupted database");
+			goto fail;
 		}
 		break;
 	case 1:
@@ -165,10 +169,13 @@ addentry(char *name)
 		first = ch = getchar();
 		while (ch != '\n' && ch != EOF)
 			ch = getchar();
-		if (first != 'y' && first != 'Y')
-			errx(1, "database creation declined");
+		if (first != 'y' && first != 'Y') {
+			warnx("database creation declined");
+			goto fail;
+		}
 		dbinit(&db);
-		derivekey(key, db.header + DB_SALT_OFFSET, 1);
+		if (derivekey(key, db.header + DB_SALT_OFFSET, 1) == -1)
+			goto fail;
 		break;
 	}
 
