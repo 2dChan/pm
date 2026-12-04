@@ -11,16 +11,32 @@
 #define PASSWORD_MAX_LEN 1024
 #define KEY_LEN crypto_aead_xchacha20poly1305_ietf_KEYBYTES
 
+static int		confirm(const char *);
 static int		getfield(const char *, char *, size_t);
 static int		normalizename(char *);
 static void		entryname(char *, size_t, int, char **);
 static int		derivekey(unsigned char *, const unsigned char *, int);
+static int		opendb(struct db *, unsigned char *);
+static int		savedb(struct db *, const unsigned char *);
 static int		addentry(char *);
 static int		getentry(char *);
+static int		rmentry(char *);
 static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
 /* TODO: Implement TOTP support. */
+
+static int
+confirm(const char *prompt)
+{
+	int ch, first;
+
+	fprintf(stderr, "%s", prompt);
+	first = ch = getchar();
+	while (ch != '\n' && ch != EOF)
+		ch = getchar();
+	return first == 'y' || first == 'Y';
+}
 
 static int
 getfield(const char *prompt, char *buf, size_t size)
@@ -85,11 +101,11 @@ entryname(char *name, size_t size, int argc, char **argv)
 }
 
 static int
-derivekey(unsigned char *key, const unsigned char *salt, int confirm)
+derivekey(unsigned char *key, const unsigned char *salt, int isnew)
 {
 	const unsigned long long opslimit = 4;
 	const size_t memlimit = 256U * 1024 * 1024;
-	const char *p = confirm ? "New master password: " : "Master password: ";
+	const char *p = isnew ? "New master password: " : "Master password: ";
 	size_t len;
 	char pass[PASSWORD_MAX_LEN + 2], pass2[PASSWORD_MAX_LEN + 2];
 
@@ -107,7 +123,7 @@ derivekey(unsigned char *key, const unsigned char *salt, int confirm)
 		goto fail;
 	}
 
-	if (confirm) {
+	if (isnew) {
 		if (readpassphrase("Confirm master password: ", pass2,
 		    sizeof(pass2), RPP_REQUIRE_TTY) == NULL) {
 			warnx("failed to read master password");
@@ -137,11 +153,45 @@ fail:
 }
 
 static int
+opendb(struct db *db, unsigned char *key)
+{
+	switch (dbread(db)) {
+	case -1:
+		warn("read database");
+		return -1;
+	case 1:
+		warnx("database not found");
+		return -1;
+	}
+	if (derivekey(key, db->header + DB_SALT_OFFSET, 0) == -1)
+		return -1;
+	if (dbdecrypt(db, key) == -1) {
+		warnx("invalid password or corrupted database");
+		return -1;
+	}
+	return 0;
+}
+
+static int
+savedb(struct db *db, const unsigned char *key)
+{
+	if (dbencrypt(db, key) == -1) {
+		warnx("encrypt database failed");
+		return -1;
+	}
+	if (dbwrite(db) == -1) {
+		warn("write database");
+		return -1;
+	}
+	return 0;
+}
+
+static int
 addentry(char *name)
 {
 	static struct db db;
 	struct entry entry = { 0 };
-	int ch, first, lockfd, res;
+	int lockfd, res;
 	unsigned char key[KEY_LEN];
 	char notes[ENTRY_NOTES_MAX_LEN + 1];
 	char password[ENTRY_PASSWORD_MAX_LEN + 2];
@@ -165,11 +215,7 @@ addentry(char *name)
 		}
 		break;
 	case 1:
-		fprintf(stderr, "Database not found. Create it? [y/N] ");
-		first = ch = getchar();
-		while (ch != '\n' && ch != EOF)
-			ch = getchar();
-		if (first != 'y' && first != 'Y') {
+		if (confirm("Database not found. Create it? [y/N] ") == 0) {
 			warnx("database creation declined");
 			goto fail;
 		}
@@ -223,16 +269,9 @@ addentry(char *name)
 	sodium_memzero(password, sizeof(password));
 	sodium_memzero(notes, sizeof(notes));
 
-	if (dbencrypt(&db, key) == -1) {
-		warnx("encrypt database failed");
+	if (savedb(&db, key) == -1)
 		goto fail;
-	}
 	sodium_memzero(key, sizeof(key));
-
-	if (dbwrite(&db) == -1) {
-		warn("write database");
-		goto fail;
-	}
 
 	if (dbunlock(lockfd) == -1) {
 		warn("unlock database");
@@ -259,20 +298,8 @@ getentry(char *name)
 	unsigned char key[KEY_LEN];
 	int res;
 
-	switch (dbread(&db)) {
-	case -1:
-		warn("read database");
+	if (opendb(&db, key) == -1)
 		goto fail;
-	case 1:
-		warnx("database not found");
-		goto fail;
-	}
-	if (derivekey(key, db.header + DB_SALT_OFFSET, 0) == -1)
-		goto fail;
-	if (dbdecrypt(&db, key) == -1) {
-		warnx("invalid password or corrupted database");
-		goto fail;
-	}
 	sodium_memzero(key, sizeof(key));
 
 	res = dbget(&db, name, &entry);
@@ -304,6 +331,56 @@ getentry(char *name)
 fail:
 	sodium_memzero(key, sizeof(key));
 	sodium_memzero(db.data, db.len);
+	return 1;
+}
+
+static int
+rmentry(char *name)
+{
+	static struct db db;
+	unsigned char key[KEY_LEN];
+	int lockfd, res;
+	char prompt[ENTRY_NAME_MAX_LEN + 32];
+
+	if ((lockfd = dblock()) == -1) {
+		warn("lock database");
+		return 1;
+	}
+
+	if (opendb(&db, key) == -1)
+		goto fail;
+
+	snprintf(prompt, sizeof(prompt), "Remove entry '%s'? [y/N] ", name);
+	if (confirm(prompt) == 0) {
+		warnx("entry removal declined");
+		goto fail;
+	}
+
+	res = dbrm(&db, name);
+	if (res == -1) {
+		warn("remove entry");
+		goto fail;
+	}
+	if (res == 0) {
+		warnx("entry not found");
+		goto fail;
+	}
+
+	if (savedb(&db, key) == -1)
+		goto fail;
+	sodium_memzero(key, sizeof(key));
+
+	if (dbunlock(lockfd) == -1) {
+		warn("unlock database");
+		return 1;
+	}
+	return 0;
+
+fail:
+	sodium_memzero(key, sizeof(key));
+	sodium_memzero(db.data, db.len);
+	if (dbunlock(lockfd) == -1)
+		warn("unlock database");
 	return 1;
 }
 
@@ -342,7 +419,7 @@ main(int argc, char *argv[])
 	}
 	if (strcmp(cmd, "rm") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);
-		errx(1, "rm not implemented");
+		return rmentry(name);
 	}
 	if (strcmp(cmd, "ls") == 0) {
 		if (argc != 2)

@@ -608,6 +608,35 @@ dbget(const struct db *db, const char *name, struct entry *entry)
 	return 1;
 }
 
+/* Remove an entry: 1 if found, 0 if absent, -1 on error. */
+int
+dbrm(struct db *db, const char *name)
+{
+	struct field f, t;
+	size_t end, i, len, start;
+	int res;
+
+	if (name == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+	t.data = (const unsigned char *)name;
+	t.len = strlen(name);
+	res = dbscan(db, t, &start);
+	if (res != 1)
+		return res;
+	end = start;
+	for (i = 0; i < FIELD_COUNT; i++) {
+		if (readfield(db, &end, &f) == -1)
+			return -1;
+	}
+	memmove(db->data + start, db->data + end, db->len - end);
+	len = end - start;
+	db->len -= len;
+	sodium_memzero(db->data + db->len, len);
+	return 1;
+}
+
 /* Search a decrypted database: 1 if found, 0 if absent, -1 on error. */
 int
 dbfind(const struct db *db, const char *name)

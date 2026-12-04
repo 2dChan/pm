@@ -49,6 +49,7 @@ int	dbread(struct db *);
 int	dbwrite(const struct db *);
 int	dbadd(struct db *, struct entry);
 int	dbget(const struct db *, const char *, struct entry *);
+int	dbrm(struct db *, const char *);
 int	dbfind(const struct db *, const char *);
 
 #endif
