@@ -1,4 +1,4 @@
-.Dd December 1, 2026
+.Dd December 3, 2026
 .Dt PM 1
 .Os
 .Sh NAME
@@ -27,6 +27,9 @@ The
 .Ql #
 character can be used to distinguish accounts for the same resource.
 An entry may also contain a username, password, TOTP secret, and notes.
+See
+.Xr pm 5
+for field limits.
 TOTP uses HMAC-SHA-1 with a 30-second period and 6-digit codes.
 .Pp
 If

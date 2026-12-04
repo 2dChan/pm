@@ -4,6 +4,25 @@
 #include <stddef.h>
 #include <sodium.h>
 
+#define ENTRY_NAME_MAX_LEN	255
+#define ENTRY_USERNAME_MAX_LEN	1024
+#define ENTRY_PASSWORD_MAX_LEN	1024
+#define ENTRY_TOTP_MAX_LEN	128
+#define ENTRY_NOTES_MAX_LEN	(16U * 1024)
+
+struct field {
+	const unsigned char *data;
+	size_t len;
+};
+
+struct entry {
+	struct field name;
+	struct field username;
+	struct field password;
+	struct field totp;
+	struct field notes;
+};
+
 #define DB_MAGIC		"PMD"
 #define DB_VERSION		1
 
@@ -27,5 +46,7 @@ int	dbdecrypt(struct db *, const unsigned char *);
 int	dbencrypt(struct db *, const unsigned char *);
 void	dbinit(struct db *);
 int	dbread(struct db *);
+int	dbadd(struct db *, struct entry);
+int	dbfind(const struct db *, const char *);
 
 #endif

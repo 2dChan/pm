@@ -8,7 +8,6 @@
 
 #include "db.h"
 
-#define NAME_MAX_LEN 255
 #define PASSWORD_MAX_LEN 1024
 #define KEY_LEN crypto_aead_xchacha20poly1305_ietf_KEYBYTES
 
@@ -18,6 +17,8 @@ static void		entryname(char *, size_t, int, char **);
 static void		derivekey(unsigned char *, const unsigned char *, int);
 static int		addentry(char *);
 static _Noreturn void	usage(void);
+
+/* TODO: Handle termination signals and clear sensitive data before exiting. */
 
 static int
 getname(char *buf, size_t size)
@@ -52,7 +53,7 @@ normalizename(char *name)
 {
 	unsigned char *p;
 
-	if (*name == '\0' || strlen(name) > NAME_MAX_LEN)
+	if (*name == '\0' || strlen(name) > ENTRY_NAME_MAX_LEN)
 		return 0;
 
 	for (p = (unsigned char *)name; *p != '\0'; p++) {
@@ -151,7 +152,6 @@ addentry(char *name)
 		derivekey(key, db.header + DB_SALT_OFFSET, 0);
 		if (dbdecrypt(&db, key) == -1) {
 			sodium_memzero(key, sizeof(key));
-			sodium_memzero(db.data, sizeof(db.data));
 			errx(1, "invalid password or corrupted database");
 		}
 		break;
@@ -189,7 +189,7 @@ usage(void)
 int
 main(int argc, char *argv[])
 {
-	char name[NAME_MAX_LEN + 1];
+	char name[ENTRY_NAME_MAX_LEN + 1];
 	const char *cmd;
 
 	if (sodium_init() < 0)

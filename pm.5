@@ -1,4 +1,4 @@
-.Dd December 1, 2026
+.Dd December 3, 2026
 .Dt PM 5
 .Os
 .Sh NAME
@@ -46,6 +46,9 @@ password, TOTP secret, and notes, in that order.
 Each field is preceded by its byte length as an unsigned 16-bit big-endian
 integer and is stored without padding.
 Entry names must be non-empty and unique.
+Entries are stored in ascending bytewise order by name, independent of locale.
+Entry names are limited to 255 bytes, usernames and passwords to 1024 bytes
+each, TOTP secrets to 128 bytes, and notes to 16384 bytes.
 For the remaining fields, a zero length indicates that the field is absent.
 Text fields are encoded as UTF-8 without NUL bytes.
 The TOTP secret is stored as binary data.

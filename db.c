@@ -12,8 +12,39 @@
 
 #include "db.h"
 
+#define FIELD_LEN_SIZE		2
+#define ENTRY_PACKED_MAX_LEN	(FIELD_LEN_SIZE + ENTRY_NAME_MAX_LEN + \
+				 FIELD_LEN_SIZE + ENTRY_USERNAME_MAX_LEN + \
+				 FIELD_LEN_SIZE + ENTRY_PASSWORD_MAX_LEN + \
+				 FIELD_LEN_SIZE + ENTRY_TOTP_MAX_LEN + \
+				 FIELD_LEN_SIZE + ENTRY_NOTES_MAX_LEN)
+
+enum {
+	FIELD_NAME,
+	FIELD_USERNAME,
+	FIELD_PASSWORD,
+	FIELD_TOTP,
+	FIELD_NOTES,
+	FIELD_COUNT
+};
+
+static const size_t field_limits[FIELD_COUNT] = {
+	[FIELD_NAME] = ENTRY_NAME_MAX_LEN,
+	[FIELD_USERNAME] = ENTRY_USERNAME_MAX_LEN,
+	[FIELD_PASSWORD] = ENTRY_PASSWORD_MAX_LEN,
+	[FIELD_TOTP] = ENTRY_TOTP_MAX_LEN,
+	[FIELD_NOTES] = ENTRY_NOTES_MAX_LEN
+};
+
 static int	dbpath(char *, size_t, const char *);
 static ssize_t	readupto(int, unsigned char *, size_t);
+static int	namecmp(struct field, struct field);
+static int	validname(struct field);
+static int	validutf8(struct field);
+static int	readfield(const struct db *, size_t *, struct field *);
+static ssize_t	packentry(unsigned char *, size_t, struct entry);
+static int	dbcheck(const struct db *);
+static int	dbscan(const struct db *, struct field, size_t *);
 
 static int
 dbpath(char *path, size_t size, const char *suffix)
@@ -60,6 +91,217 @@ readupto(int fd, unsigned char *buf, size_t size)
 		len += n;
 	}
 	return (ssize_t)len;
+}
+
+/* Compare names in bytewise order. */
+static int
+namecmp(struct field a, struct field b)
+{
+	size_t len;
+	int res;
+
+	len = a.len < b.len ? a.len : b.len;
+	res = memcmp(a.data, b.data, len);
+	if (res != 0)
+		return res;
+	return (a.len > b.len) - (a.len < b.len);
+}
+
+static int
+validname(struct field f)
+{
+	size_t i;
+	unsigned char c;
+
+	if (f.data == NULL || f.len == 0 || f.len > ENTRY_NAME_MAX_LEN)
+		return 0;
+	for (i = 0; i < f.len; i++) {
+		c = f.data[i];
+		if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+		    c == '.' || c == '-' || c == '_' || c == '/' || c == '#')
+			continue;
+		return 0;
+	}
+	return 1;
+}
+
+/* Validate UTF-8 without NUL bytes; see RFC 3629. */
+static int
+validutf8(struct field f)
+{
+	size_t i, n;
+	unsigned int ch, min;
+
+	for (i = 0; i < f.len;) {
+		ch = f.data[i++];
+		if (ch > 0 && ch < 0x80)
+			continue;
+		if (ch >= 0xc2 && ch <= 0xdf) {
+			ch &= 0x1f;
+			n = 1;
+			min = 0x80;
+		} else if (ch >= 0xe0 && ch <= 0xef) {
+			ch &= 0x0f;
+			n = 2;
+			min = 0x800;
+		} else if (ch >= 0xf0 && ch <= 0xf4) {
+			ch &= 0x07;
+			n = 3;
+			min = 0x10000;
+		} else
+			return 0;
+		if (n > f.len - i)
+			return 0;
+		/* Check continuation bytes and assemble the code point. */
+		while (n-- > 0) {
+			if ((f.data[i] & 0xc0) != 0x80)
+				return 0;
+			ch = (ch << 6) | (f.data[i++] & 0x3f);
+		}
+		/* Reject overlong sequences, surrogates, and invalid code points. */
+		if (ch < min || ch > 0x10ffff || (ch >= 0xd800 && ch <= 0xdfff))
+			return 0;
+	}
+	return 1;
+}
+
+static int
+readfield(const struct db *db, size_t *off, struct field *f)
+{
+	size_t pos, size;
+
+	pos = *off;
+	if (pos > db->len || db->len - pos < FIELD_LEN_SIZE)
+		goto invalid;
+	size = ((size_t)db->data[pos] << 8) | db->data[pos + 1];
+	pos += FIELD_LEN_SIZE;
+	if (size > db->len - pos)
+		goto invalid;
+	f->data = db->data + pos;
+	f->len = size;
+	*off = pos + size;
+	return 0;
+
+invalid:
+	errno = EINVAL;
+	return -1;
+}
+
+static ssize_t
+packentry(unsigned char *data, size_t size, struct entry e)
+{
+	struct field f[FIELD_COUNT] = {
+		[FIELD_NAME] = e.name,
+		[FIELD_USERNAME] = e.username,
+		[FIELD_PASSWORD] = e.password,
+		[FIELD_TOTP] = e.totp,
+		[FIELD_NOTES] = e.notes
+	};
+	size_t i, pos, total;
+
+	for (i = 0; i < FIELD_COUNT; i++) {
+		if (f[i].len > field_limits[i] ||
+		    (f[i].len != 0 && f[i].data == NULL))
+			goto invalid;
+	}
+	if (!validname(e.name) || !validutf8(e.username) ||
+	    !validutf8(e.password) || !validutf8(e.notes))
+		goto invalid;
+
+	total = 0;
+	for (i = 0; i < FIELD_COUNT; i++)
+		total += FIELD_LEN_SIZE + f[i].len;
+	if (total > size || total > SSIZE_MAX) {
+		errno = EFBIG;
+		return -1;
+	}
+	pos = 0;
+	for (i = 0; i < FIELD_COUNT; i++) {
+		data[pos++] = (unsigned char)(f[i].len >> 8);
+		data[pos++] = (unsigned char)f[i].len;
+		if (f[i].len != 0) {
+			memcpy(data + pos, f[i].data, f[i].len);
+			pos += f[i].len;
+		}
+	}
+	return (ssize_t)total;
+
+invalid:
+	errno = EINVAL;
+	return -1;
+}
+
+/* Validate the format of decrypted database entries. */
+static int
+dbcheck(const struct db *db)
+{
+	struct field curr, prev = { NULL, 0 };
+	size_t i, off;
+
+	if (db->len > DB_CIPHERTEXT_MAX_LEN) {
+		errno = EFBIG;
+		return -1;
+	}
+
+	for (off = 0; off < db->len;) {
+		if (readfield(db, &off, &curr) == -1)
+			return -1;
+		if (!validname(curr) ||
+		    (prev.data != NULL && namecmp(prev, curr) >= 0))
+			goto invalid;
+		prev = curr;
+
+		for (i = 1; i < FIELD_COUNT; i++) {
+			if (readfield(db, &off, &curr) == -1)
+				return -1;
+			if (curr.len > field_limits[i])
+				goto invalid;
+			if (i != FIELD_TOTP && !validutf8(curr))
+				goto invalid;
+		}
+	}
+	return 0;
+
+invalid:
+	errno = EINVAL;
+	return -1;
+}
+
+/* Find a name and optional insertion position in a decrypted database. */
+static int
+dbscan(const struct db *db, struct field target, size_t *insert)
+{
+	struct field f;
+	size_t i, off, pos;
+	int cmp;
+
+	if (db->len > DB_CIPHERTEXT_MAX_LEN || !validname(target))
+		goto invalid;
+
+	pos = db->len;
+	for (off = 0; off < db->len;) {
+		if (readfield(db, &off, &f) == -1)
+			return -1;
+		cmp = namecmp(f, target);
+		if (cmp == 0)
+			return 1;
+		if (cmp > 0) {
+			pos = (size_t)(f.data - db->data) - FIELD_LEN_SIZE;
+			break;
+		}
+
+		for (i = 1; i < FIELD_COUNT; i++) {
+			if (readfield(db, &off, &f) == -1)
+				return -1;
+		}
+	}
+	if (insert != NULL)
+		*insert = pos;
+	return 0;
+
+invalid:
+	errno = EINVAL;
+	return -1;
 }
 
 int
@@ -117,6 +359,13 @@ dbdecrypt(struct db *db, const unsigned char *key)
 	    db->header + DB_NONCE_OFFSET, key) != 0)
 		return -1;
 	db->len = (size_t)len;
+
+	if (dbcheck(db) == -1) {
+		sodium_memzero(db->data, db->len);
+		db->len = 0;
+		return -1;
+	}
+
 	return 0;
 }
 
@@ -125,10 +374,8 @@ dbencrypt(struct db *db, const unsigned char *key)
 {
 	unsigned long long len;
 
-	if (db->len > DB_CIPHERTEXT_MAX_LEN) {
-		errno = EFBIG;
+	if (dbcheck(db) == -1)
 		return -1;
-	}
 
 	randombytes_buf(db->header + DB_NONCE_OFFSET,
 	    crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
@@ -137,6 +384,7 @@ dbencrypt(struct db *db, const unsigned char *key)
 	    db->header + DB_NONCE_OFFSET, key) != 0)
 		return -1;
 	db->len = (size_t)len;
+
 	return 0;
 }
 
@@ -217,4 +465,53 @@ fail:
 	close(fd);
 	errno = save_errno;
 	return -1;
+}
+
+/* Add an entry to a decrypted database. */
+int
+dbadd(struct db *db, struct entry entry)
+{
+	unsigned char data[ENTRY_PACKED_MAX_LEN];
+	size_t off, total;
+	ssize_t n;
+	int res, save_errno;
+
+	res = dbscan(db, entry.name, &off);
+	if (res != 0) {
+		if (res == 1)
+			errno = EEXIST;
+		return -1;
+	}
+	if ((n = packentry(data, sizeof(data), entry)) == -1)
+		return -1;
+	total = (size_t)n;
+	if (total > DB_CIPHERTEXT_MAX_LEN - db->len) {
+		errno = EFBIG;
+		res = -1;
+		goto done;
+	}
+	memmove(db->data + off + total, db->data + off, db->len - off);
+	memcpy(db->data + off, data, total);
+	db->len += total;
+
+done:
+	save_errno = errno;
+	sodium_memzero(data, total);
+	errno = save_errno;
+	return res;
+}
+
+/* Search a decrypted database: 1 if found, 0 if absent, -1 on error. */
+int
+dbfind(const struct db *db, const char *name)
+{
+	struct field t;
+
+	if (name == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+	t.data = (const unsigned char *)name;
+	t.len = strlen(name);
+	return dbscan(db, t, NULL);
 }
