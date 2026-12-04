@@ -384,6 +384,7 @@ dbencrypt(struct db *db, const unsigned char *key)
 	    db->header + DB_NONCE_OFFSET, key) != 0)
 		return -1;
 	db->len = (size_t)len;
+	sodium_memzero(db->data + db->len, sizeof(db->data) - db->len);
 
 	return 0;
 }
