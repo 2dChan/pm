@@ -86,12 +86,12 @@ entryname(char *name, size_t size, int argc, char **argv)
 static void
 derivekey(unsigned char *key, const unsigned char *salt, int confirm)
 {
-	char pass[PASSWORD_MAX_LEN + 2], pass2[PASSWORD_MAX_LEN + 2];
 	const unsigned long long opslimit = 4;
 	const size_t memlimit = 256U * 1024 * 1024;
 	const char *p = confirm ? "New master password: " : "Master password: ";
 	size_t len;
 	int res;
+	char pass[PASSWORD_MAX_LEN + 2], pass2[PASSWORD_MAX_LEN + 2];
 
 	if (readpassphrase(p, pass, sizeof(pass), RPP_REQUIRE_TTY) == NULL) {
 		sodium_memzero(pass, sizeof(pass));
@@ -141,8 +141,8 @@ addentry(char *name)
 {
 	static struct db db;
 	struct entry entry = { 0 };
-	unsigned char key[KEY_LEN];
 	int ch, first, lockfd, res, status = 1;
+	unsigned char key[KEY_LEN];
 	char notes[ENTRY_NOTES_MAX_LEN + 1];
 	char password[ENTRY_PASSWORD_MAX_LEN + 2];
 	char username[ENTRY_USERNAME_MAX_LEN + 1];
@@ -246,8 +246,8 @@ usage(void)
 int
 main(int argc, char *argv[])
 {
-	char name[ENTRY_NAME_MAX_LEN + 1];
 	const char *cmd;
+	char name[ENTRY_NAME_MAX_LEN + 1];
 
 	if (sodium_init() < 0)
 		errx(1, "failed to initialize libsodium");

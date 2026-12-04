@@ -307,9 +307,9 @@ invalid:
 int
 dblock(void)
 {
-	char path[PATH_MAX];
 	struct stat st;
 	int fd, save_errno;
+	char path[PATH_MAX];
 
 	if (dbpath(path, sizeof(path), "") == -1)
 		return -1;
@@ -407,11 +407,11 @@ dbinit(struct db *db)
 int
 dbread(struct db *db)
 {
-	char path[PATH_MAX];
 	struct stat st;
 	ssize_t n;
 	int fd, save_errno;
 	unsigned char extra;
+	char path[PATH_MAX];
 
 	if (dbpath(path, sizeof(path), "/db") == -1)
 		return -1;
@@ -472,10 +472,10 @@ fail:
 int
 dbadd(struct db *db, struct entry entry)
 {
-	unsigned char data[ENTRY_PACKED_MAX_LEN];
 	size_t off, total;
 	ssize_t n;
 	int res, save_errno;
+	unsigned char data[ENTRY_PACKED_MAX_LEN];
 
 	res = dbscan(db, entry.name, &off);
 	if (res != 0) {
