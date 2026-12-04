@@ -395,7 +395,6 @@ dbdecrypt(struct db *db, const unsigned char *key)
 		db->len = 0;
 		return -1;
 	}
-
 	return 0;
 }
 
@@ -415,7 +414,6 @@ dbencrypt(struct db *db, const unsigned char *key)
 		return -1;
 	db->len = (size_t)len;
 	sodium_memzero(db->data + db->len, sizeof(db->data) - db->len);
-
 	return 0;
 }
 
@@ -488,7 +486,6 @@ dbread(struct db *db)
 
 	if (close(fd) == -1)
 		return -1;
-
 	return 0;
 
 fail:

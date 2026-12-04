@@ -127,7 +127,6 @@ derivekey(unsigned char *key, const unsigned char *salt, int confirm)
 	}
 	sodium_memzero(pass, sizeof(pass));
 	sodium_memzero(&len, sizeof(len));
-
 	return 0;
 
 fail:
