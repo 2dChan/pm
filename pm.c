@@ -11,7 +11,7 @@
 #define PASSWORD_MAX_LEN 1024
 #define KEY_LEN crypto_aead_xchacha20poly1305_ietf_KEYBYTES
 
-static int		getname(char *, size_t);
+static int		getfield(const char *, char *, size_t);
 static int		normalizename(char *);
 static void		entryname(char *, size_t, int, char **);
 static void		derivekey(unsigned char *, const unsigned char *, int);
@@ -19,9 +19,10 @@ static int		addentry(char *);
 static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
+/* TODO: Implement TOTP support. */
 
 static int
-getname(char *buf, size_t size)
+getfield(const char *prompt, char *buf, size_t size)
 {
 	size_t len;
 	int ch;
@@ -31,7 +32,7 @@ getname(char *buf, size_t size)
 		return -1;
 	}
 
-	fprintf(stderr, "Name: ");
+	fprintf(stderr, "%s", prompt);
 	len = 0;
 	while ((ch = fgetc(stdin)) != EOF && ch != '\n') {
 		if (ch == '\0' || len >= size - 1) {
@@ -73,7 +74,7 @@ entryname(char *name, size_t size, int argc, char **argv)
 {
 	if (argc > 1)
 		usage();
-	if (argc == 0 && getname(name, size) == -1)
+	if (argc == 0 && getfield("Name: ", name, size) == -1)
 		err(1, "failed to read entry name");
 	if (argc == 1 && strlcpy(name, argv[0], size) >= size)
 		errx(1, "invalid entry name");
@@ -139,8 +140,12 @@ static int
 addentry(char *name)
 {
 	static struct db db;
+	struct entry entry = { 0 };
 	unsigned char key[KEY_LEN];
-	int ch, first, lockfd;
+	int ch, first, lockfd, res, status = 1;
+	char notes[ENTRY_NOTES_MAX_LEN + 1];
+	char password[ENTRY_PASSWORD_MAX_LEN + 2];
+	char username[ENTRY_USERNAME_MAX_LEN + 1];
 
 	if ((lockfd = dblock()) == -1)
 		err(1, "lock database");
@@ -167,15 +172,67 @@ addentry(char *name)
 		break;
 	}
 
+	res = dbfind(&db, name);
+	if (res == -1) {
+		warn("search database");
+		goto done;
+	}
+	if (res == 1) {
+		warnx("entry already exists");
+		goto done;
+	}
+
+	entry.name.data = (const unsigned char *)name;
+	entry.name.len = strlen(name);
+	if (getfield("Username: ", username, sizeof(username)) == -1) {
+		warn("read username");
+		goto done;
+	}
+	entry.username.data = (const unsigned char *)username;
+	entry.username.len = strlen(username);
+	if (readpassphrase("Password: ", password, sizeof(password),
+	    RPP_REQUIRE_TTY) == NULL) {
+		warn("read password");
+		goto done;
+	}
+	entry.password.len = strlen(password);
+	if (entry.password.len > ENTRY_PASSWORD_MAX_LEN) {
+		warnx("password is too long");
+		goto done;
+	}
+	entry.password.data = (const unsigned char *)password;
+	if (getfield("Notes: ", notes, sizeof(notes)) == -1) {
+		warn("read notes");
+		goto done;
+	}
+	entry.notes.data = (const unsigned char *)notes;
+	entry.notes.len = strlen(notes);
+
+	if (dbadd(&db, entry) == -1) {
+		warn("add entry");
+		goto done;
+	}
+
+	if (dbencrypt(&db, key) == -1) {
+		warnx("encrypt database failed");
+		goto done;
+	}
+
+	warnx("database saving not implemented; entry was not saved");
+
+	status = 0;
+
+done:
+	sodium_memzero(username, sizeof(username));
+	sodium_memzero(password, sizeof(password));
+	sodium_memzero(notes, sizeof(notes));
 	sodium_memzero(key, sizeof(key));
 	sodium_memzero(db.data, db.len);
-
-	errx(1, "add not implemented");
-
-	if (dbunlock(lockfd) == -1)
-		err(1, "unlock database");
-
-	return 0;
+	if (dbunlock(lockfd) == -1) {
+		warn("unlock database");
+		return 1;
+	}
+	return status;
 }
 
 static _Noreturn void

@@ -26,11 +26,10 @@ and
 The
 .Ql #
 character can be used to distinguish accounts for the same resource.
-An entry may also contain a username, password, TOTP secret, and notes.
+An entry may also contain a username, password, TOTP secret (not yet implemented), and notes.
 See
 .Xr pm 5
 for field limits.
-TOTP uses HMAC-SHA-1 with a 30-second period and 6-digit codes.
 .Pp
 If
 .Ar name
