@@ -46,6 +46,7 @@ int	dbdecrypt(struct db *, const unsigned char *);
 int	dbencrypt(struct db *, const unsigned char *);
 void	dbinit(struct db *);
 int	dbread(struct db *);
+int	dbwrite(const struct db *);
 int	dbadd(struct db *, struct entry);
 int	dbfind(const struct db *, const char *);
 

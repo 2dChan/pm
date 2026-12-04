@@ -229,7 +229,10 @@ addentry(char *name)
 	}
 	sodium_memzero(key, sizeof(key));
 
-	warnx("database saving not implemented; entry was not saved");
+	if (dbwrite(&db) == -1) {
+		warn("write database");
+		goto fail;
+	}
 
 	if (dbunlock(lockfd) == -1) {
 		warn("unlock database");

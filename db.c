@@ -12,6 +12,9 @@
 
 #include "db.h"
 
+#define DB_PATH			"/db"
+#define DB_TMP_PATH		"/db.tmp"
+
 #define FIELD_LEN_SIZE		2
 #define ENTRY_PACKED_MAX_LEN	(FIELD_LEN_SIZE + ENTRY_NAME_MAX_LEN + \
 				 FIELD_LEN_SIZE + ENTRY_USERNAME_MAX_LEN + \
@@ -38,6 +41,7 @@ static const size_t field_limits[FIELD_COUNT] = {
 
 static int	dbpath(char *, size_t, const char *);
 static ssize_t	readupto(int, unsigned char *, size_t);
+static int	writeall(int, const unsigned char *, size_t);
 static int	namecmp(struct field, struct field);
 static int	validname(struct field);
 static int	validutf8(struct field);
@@ -91,6 +95,28 @@ readupto(int fd, unsigned char *buf, size_t size)
 		len += n;
 	}
 	return (ssize_t)len;
+}
+
+static int
+writeall(int fd, const unsigned char *buf, size_t size)
+{
+	ssize_t n;
+
+	while (size > 0) {
+		n = write(fd, buf, size);
+		if (n == -1) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		if (n == 0) {
+			errno = EIO;
+			return -1;
+		}
+		buf += n;
+		size -= (size_t)n;
+	}
+	return 0;
 }
 
 /* Compare names in bytewise order. */
@@ -413,7 +439,7 @@ dbread(struct db *db)
 	unsigned char extra;
 	char path[PATH_MAX];
 
-	if (dbpath(path, sizeof(path), "/db") == -1)
+	if (dbpath(path, sizeof(path), DB_PATH) == -1)
 		return -1;
 	fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
 	if (fd == -1) {
@@ -464,6 +490,58 @@ dbread(struct db *db)
 fail:
 	save_errno = errno;
 	close(fd);
+	errno = save_errno;
+	return -1;
+}
+
+/* Write an encrypted database under the database lock and replace the file. */
+int
+dbwrite(const struct db *db)
+{
+	int dirfd, fd, save_errno;
+	char dir[PATH_MAX], path[PATH_MAX], tmp[PATH_MAX];
+
+	if (db->len < DB_TAG_LEN || db->len > sizeof(db->data)) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (dbpath(dir, sizeof(dir), "") == -1 ||
+	    dbpath(path, sizeof(path), DB_PATH) == -1 ||
+	    dbpath(tmp, sizeof(tmp), DB_TMP_PATH) == -1)
+		return -1;
+	if ((dirfd = open(dir, O_RDONLY | O_CLOEXEC)) == -1)
+		return -1;
+	if (unlink(tmp) == -1 && errno != ENOENT)
+		goto faildir;
+	fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	if (fd == -1)
+		goto faildir;
+	if (writeall(fd, db->header, sizeof(db->header)) == -1 ||
+	    writeall(fd, db->data, db->len) == -1)
+		goto failfile;
+	if (fsync(fd) == -1)
+		goto failfile;
+	if (close(fd) == -1)
+		goto failunlink;
+	if (rename(tmp, path) == -1)
+		goto failunlink;
+	if (fsync(dirfd) == -1)
+		goto faildir;
+	if (close(dirfd) == -1)
+		return -1;
+	return 0;
+
+failfile:
+	save_errno = errno;
+	close(fd);
+	errno = save_errno;
+failunlink:
+	save_errno = errno;
+	unlink(tmp);
+	errno = save_errno;
+faildir:
+	save_errno = errno;
+	close(dirfd);
 	errno = save_errno;
 	return -1;
 }
