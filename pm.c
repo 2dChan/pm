@@ -141,7 +141,7 @@ addentry(char *name)
 {
 	static struct db db;
 	struct entry entry = { 0 };
-	int ch, first, lockfd, res, status = 1;
+	int ch, first, lockfd, res;
 	unsigned char key[KEY_LEN];
 	char notes[ENTRY_NOTES_MAX_LEN + 1];
 	char password[ENTRY_PASSWORD_MAX_LEN + 2];
@@ -175,64 +175,70 @@ addentry(char *name)
 	res = dbfind(&db, name);
 	if (res == -1) {
 		warn("search database");
-		goto done;
+		goto fail;
 	}
 	if (res == 1) {
 		warnx("entry already exists");
-		goto done;
+		goto fail;
 	}
 
 	entry.name.data = (const unsigned char *)name;
 	entry.name.len = strlen(name);
 	if (getfield("Username: ", username, sizeof(username)) == -1) {
 		warn("read username");
-		goto done;
+		goto fail;
 	}
 	entry.username.data = (const unsigned char *)username;
 	entry.username.len = strlen(username);
 	if (readpassphrase("Password: ", password, sizeof(password),
 	    RPP_REQUIRE_TTY) == NULL) {
 		warn("read password");
-		goto done;
+		goto fail;
 	}
 	entry.password.len = strlen(password);
 	if (entry.password.len > ENTRY_PASSWORD_MAX_LEN) {
 		warnx("password is too long");
-		goto done;
+		goto fail;
 	}
 	entry.password.data = (const unsigned char *)password;
 	if (getfield("Notes: ", notes, sizeof(notes)) == -1) {
 		warn("read notes");
-		goto done;
+		goto fail;
 	}
 	entry.notes.data = (const unsigned char *)notes;
 	entry.notes.len = strlen(notes);
 
 	if (dbadd(&db, entry) == -1) {
 		warn("add entry");
-		goto done;
+		goto fail;
 	}
+	sodium_memzero(username, sizeof(username));
+	sodium_memzero(password, sizeof(password));
+	sodium_memzero(notes, sizeof(notes));
 
 	if (dbencrypt(&db, key) == -1) {
 		warnx("encrypt database failed");
-		goto done;
+		goto fail;
 	}
+	sodium_memzero(key, sizeof(key));
 
 	warnx("database saving not implemented; entry was not saved");
 
-	status = 0;
+	if (dbunlock(lockfd) == -1) {
+		warn("unlock database");
+		return 1;
+	}
+	return 0;
 
-done:
+fail:
 	sodium_memzero(username, sizeof(username));
 	sodium_memzero(password, sizeof(password));
 	sodium_memzero(notes, sizeof(notes));
 	sodium_memzero(key, sizeof(key));
 	sodium_memzero(db.data, db.len);
-	if (dbunlock(lockfd) == -1) {
+	if (dbunlock(lockfd) == -1)
 		warn("unlock database");
-		return 1;
-	}
-	return status;
+	return 1;
 }
 
 static _Noreturn void
