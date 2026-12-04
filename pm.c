@@ -285,12 +285,16 @@ getentry(char *name)
 		goto fail;
 	}
 
-	res = printf("Name: %.*s\nUsername: %.*s\nPassword: %.*s\nNotes: %.*s\n",
-	    (int)entry.name.len, entry.name.data,
-	    (int)entry.username.len, entry.username.data,
-	    (int)entry.password.len, entry.password.data,
-	    (int)entry.notes.len, entry.notes.data);
-	if (res < 0 || fflush(stdout) == EOF) {
+	printf("Name: %.*s\n", (int)entry.name.len, entry.name.data);
+	if (entry.username.len != 0)
+		printf("Username: %.*s\n", (int)entry.username.len,
+		    entry.username.data);
+	if (entry.password.len != 0)
+		printf("Password: %.*s\n", (int)entry.password.len,
+		    entry.password.data);
+	if (entry.notes.len != 0)
+		printf("Notes: %.*s\n", (int)entry.notes.len, entry.notes.data);
+	if (fflush(stdout) == EOF || ferror(stdout)) {
 		warn("write entry");
 		goto fail;
 	}
