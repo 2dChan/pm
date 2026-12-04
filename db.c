@@ -637,6 +637,31 @@ dbrm(struct db *db, const char *name)
 	return 1;
 }
 
+/* Read the next entry name: 1 if found, 0 at the end, -1 on error. */
+int
+dbnext(const struct db *db, size_t *offset, struct field *name)
+{
+	struct field field;
+	size_t i, off;
+
+	if (offset == NULL || name == NULL || db->len > DB_CIPHERTEXT_MAX_LEN ||
+	    *offset > db->len) {
+		errno = EINVAL;
+		return -1;
+	}
+	off = *offset;
+	if (off == db->len)
+		return 0;
+	if (readfield(db, &off, name) == -1)
+		return -1;
+	for (i = 1; i < FIELD_COUNT; i++) {
+		if (readfield(db, &off, &field) == -1)
+			return -1;
+	}
+	*offset = off;
+	return 1;
+}
+
 /* Search a decrypted database: 1 if found, 0 if absent, -1 on error. */
 int
 dbfind(const struct db *db, const char *name)

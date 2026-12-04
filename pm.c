@@ -21,6 +21,7 @@ static int		savedb(struct db *, const unsigned char *);
 static int		addentry(char *);
 static int		getentry(char *);
 static int		rmentry(char *);
+static int		lsentries(void);
 static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
@@ -384,6 +385,42 @@ fail:
 	return 1;
 }
 
+static int
+lsentries(void)
+{
+	static struct db db;
+	struct field name;
+	size_t off;
+	unsigned char key[KEY_LEN];
+	int res;
+
+	res = opendb(&db, key);
+	sodium_memzero(key, sizeof(key));
+	if (res == -1) {
+		sodium_memzero(db.data, db.len);
+		return 1;
+	}
+
+	off = 0;
+	while ((res = dbnext(&db, &off, &name)) == 1) {
+		if (printf("%.*s\n", (int)name.len, name.data) < 0) {
+			warn("write entry names");
+			sodium_memzero(db.data, db.len);
+			return 1;
+		}
+	}
+	sodium_memzero(db.data, db.len);
+	if (res == -1) {
+		warn("read entry names");
+		return 1;
+	}
+	if (fflush(stdout) == EOF) {
+		warn("write entry names");
+		return 1;
+	}
+	return 0;
+}
+
 static _Noreturn void
 usage(void)
 {
@@ -424,7 +461,7 @@ main(int argc, char *argv[])
 	if (strcmp(cmd, "ls") == 0) {
 		if (argc != 2)
 			usage();
-		errx(1, "ls not implemented");
+		return lsentries();
 	}
 	if (strcmp(cmd, "passwd") == 0) {
 		if (argc != 2)

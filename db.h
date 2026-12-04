@@ -50,6 +50,7 @@ int	dbwrite(const struct db *);
 int	dbadd(struct db *, struct entry);
 int	dbget(const struct db *, const char *, struct entry *);
 int	dbrm(struct db *, const char *);
+int	dbnext(const struct db *, size_t *, struct field *);
 int	dbfind(const struct db *, const char *);
 
 #endif
