@@ -30,6 +30,7 @@ static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
 /* TODO: Implement TOTP support. */
+/* TODO: Add an explicit option to generate entry passwords. */
 
 static int
 confirm(const char *prompt)
