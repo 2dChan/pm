@@ -9,7 +9,6 @@ The
 .Xr pm 1
 database contains data encrypted with a key derived from the master password
 and a salt.
-The master password is encoded as UTF-8 without normalization.
 .Ss Format version 0x01
 A 32-byte key is derived from the master password and salt using Argon2id
 version 1.3 with 256 MiB of memory, 4 passes, and parallelism 1.
