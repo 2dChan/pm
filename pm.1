@@ -13,8 +13,8 @@
 stores named entries in an encrypted database protected by a master password.
 The master password must be non-empty and is limited to 1024 bytes.
 .Pp
-Each entry has a unique, non-empty name.
-Names are limited to 255 bytes.
+Each entry has a unique, non-empty name of up to 255 bytes.
+Names must not begin with a hyphen.
 Uppercase ASCII letters in names are converted to lowercase.
 Names may contain only ASCII letters, digits, and the characters
 .Ql \&. ,

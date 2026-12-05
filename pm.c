@@ -21,6 +21,7 @@ static int	opendb(struct db *, unsigned char [DB_KEY_LEN]);
 static int	savedb(struct db *, const unsigned char [DB_KEY_LEN]);
 static int	addentry(char *);
 static int	getentry(char *);
+static int	editentry(char *);
 static int	rmentry(char *);
 static int	lsentries(void);
 static int	passwd(void);
@@ -75,7 +76,7 @@ normalizename(char *name)
 {
 	unsigned char *p;
 
-	if (*name == '\0' || strlen(name) > ENTRY_NAME_MAX_LEN)
+	if (*name == '\0' || *name == '-' || strlen(name) > ENTRY_NAME_MAX_LEN)
 		return 0;
 
 	for (p = (unsigned char *)name; *p != '\0'; p++) {
@@ -123,7 +124,7 @@ derivekey(unsigned char key[DB_KEY_LEN],
 		warnx("master password must not be empty");
 		goto fail;
 	}
-	if (len > PASSWORD_MAX_LEN) {
+	if (len > sizeof(pass) - 2) {
 		warnx("master password is too long");
 		goto fail;
 	}
@@ -246,6 +247,10 @@ addentry(char *name)
 		warn("read username");
 		goto fail;
 	}
+	if (strcmp(username, "-") == 0) {
+		warnx("username cannot be \"-\"");
+		goto fail;
+	}
 	entry.username.data = (const unsigned char *)username;
 	entry.username.len = strlen(username);
 	if (readpassphrase("Password: ", password, sizeof(password),
@@ -254,13 +259,21 @@ addentry(char *name)
 		goto fail;
 	}
 	entry.password.len = strlen(password);
-	if (entry.password.len > ENTRY_PASSWORD_MAX_LEN) {
+	if (entry.password.len > sizeof(password) - 2) {
 		warnx("password is too long");
+		goto fail;
+	}
+	if (strcmp(password, "-") == 0) {
+		warnx("password cannot be \"-\"");
 		goto fail;
 	}
 	entry.password.data = (const unsigned char *)password;
 	if (getfield("Notes: ", notes, sizeof(notes)) == -1) {
 		warn("read notes");
+		goto fail;
+	}
+	if (strcmp(notes, "-") == 0) {
+		warnx("notes cannot be \"-\"");
 		goto fail;
 	}
 	entry.notes.data = (const unsigned char *)notes;
@@ -336,6 +349,109 @@ getentry(char *name)
 fail:
 	sodium_memzero(key, sizeof(key));
 	sodium_memzero(db.data, db.len);
+	return 1;
+}
+
+static int
+editentry(char *name)
+{
+	static struct db db;
+	struct entry entry;
+	int lockfd, res;
+	unsigned char key[DB_KEY_LEN];
+	char notes[ENTRY_NOTES_MAX_LEN + 1];
+	char password[ENTRY_PASSWORD_MAX_LEN + 2];
+	char username[ENTRY_USERNAME_MAX_LEN + 1];
+
+	if ((lockfd = dblock()) == -1) {
+		warn("lock database");
+		return 1;
+	}
+
+	if (opendb(&db, key) == -1)
+		goto fail;
+
+	res = dbget(&db, name, &entry);
+	if (res == -1) {
+		warn("search database");
+		goto fail;
+	}
+	if (res == 0) {
+		warnx("entry not found");
+		goto fail;
+	}
+
+	fprintf(stderr, "Empty: keep, '-': clear\n");
+	if (getfield("Username: ", username, sizeof(username)) == -1) {
+		warn("read username");
+		goto fail;
+	}
+	if (username[0] != '\0') {
+		entry.username.data = (const unsigned char *)username;
+		if (strcmp(username, "-") == 0)
+			entry.username.len = 0;
+		else
+			entry.username.len = strlen(username);
+	}
+	if (readpassphrase("Password: ", password, sizeof(password),
+	    RPP_REQUIRE_TTY) == NULL) {
+		warn("read password");
+		goto fail;
+	}
+	if (password[0] != '\0') {
+		if (strlen(password) > sizeof(password) - 2) {
+			warnx("password is too long");
+			goto fail;
+		}
+		entry.password.data = (const unsigned char *)password;
+		if (strcmp(password, "-") == 0)
+			entry.password.len = 0;
+		else
+			entry.password.len = strlen(password);
+	}
+	if (getfield("Notes: ", notes, sizeof(notes)) == -1) {
+		warn("read notes");
+		goto fail;
+	}
+	if (notes[0] != '\0') {
+		entry.notes.data = (const unsigned char *)notes;
+		if (strcmp(notes, "-") == 0)
+			entry.notes.len = 0;
+		else
+			entry.notes.len = strlen(notes);
+	}
+
+	res = dbedit(&db, entry);
+	if (res == -1) {
+		warn("edit entry");
+		goto fail;
+	}
+	if (res == 0) {
+		warnx("entry not found");
+		goto fail;
+	}
+	sodium_memzero(username, sizeof(username));
+	sodium_memzero(password, sizeof(password));
+	sodium_memzero(notes, sizeof(notes));
+
+	if (savedb(&db, key) == -1)
+		goto fail;
+	sodium_memzero(key, sizeof(key));
+
+	if (dbunlock(lockfd) == -1) {
+		warn("unlock database");
+		return 1;
+	}
+	return 0;
+
+fail:
+	sodium_memzero(username, sizeof(username));
+	sodium_memzero(password, sizeof(password));
+	sodium_memzero(notes, sizeof(notes));
+	sodium_memzero(key, sizeof(key));
+	sodium_memzero(db.data, db.len);
+	if (dbunlock(lockfd) == -1)
+		warn("unlock database");
 	return 1;
 }
 
@@ -492,7 +608,7 @@ main(int argc, char *argv[])
 	}
 	if (strcmp(cmd, "edit") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);
-		errx(1, "edit not implemented");
+		return editentry(name);
 	}
 	if (strcmp(cmd, "rm") == 0) {
 		entryname(name, sizeof(name), argc - 2, argv + 2);

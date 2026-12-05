@@ -581,7 +581,10 @@ done:
 	return res;
 }
 
-/* Retrieve fields as views: 1 if found, 0 if absent, -1 on error. */
+/*
+ * Retrieve fields as views into a decrypted database.
+ * Return 1 if found, 0 if absent, or -1 on error.
+ */
 int
 dbget(const struct db *db, const char *name, struct entry *entry)
 {
@@ -608,7 +611,51 @@ dbget(const struct db *db, const char *name, struct entry *entry)
 	return 1;
 }
 
-/* Remove an entry: 1 if found, 0 if absent, -1 on error. */
+/*
+ * Replace an entry in a decrypted database.
+ * Return 1 if found, 0 if absent, or -1 on error.
+ */
+int
+dbedit(struct db *db, struct entry entry)
+{
+	struct field field;
+	size_t diff, end, i, len, newlen, start;
+	ssize_t n;
+	int res;
+	unsigned char data[ENTRY_PACKED_MAX_LEN];
+
+	res = dbscan(db, entry.name, &start);
+	if (res != 1)
+		return res;
+	end = start;
+	for (i = 0; i < FIELD_COUNT; i++) {
+		if (readfield(db, &end, &field) == -1)
+			return -1;
+	}
+	if ((n = packentry(data, sizeof(data), entry)) == -1)
+		return -1;
+	newlen = (size_t)n;
+	len = end - start;
+	if (newlen > DB_CIPHERTEXT_MAX_LEN - db->len + len) {
+		sodium_memzero(data, newlen);
+		errno = EFBIG;
+		return -1;
+	}
+	memmove(db->data + start + newlen, db->data + end, db->len - end);
+	memcpy(db->data + start, data, newlen);
+	sodium_memzero(data, newlen);
+	if (newlen < len) {
+		diff = len - newlen;
+		sodium_memzero(db->data + db->len - diff, diff);
+	}
+	db->len = db->len - len + newlen;
+	return 1;
+}
+
+/*
+ * Remove an entry from a decrypted database.
+ * Return 1 if found, 0 if absent, or -1 on error.
+ */
 int
 dbrm(struct db *db, const char *name)
 {
@@ -637,7 +684,10 @@ dbrm(struct db *db, const char *name)
 	return 1;
 }
 
-/* Read the next entry name: 1 if found, 0 at the end, -1 on error. */
+/*
+ * Read the next entry name from a decrypted database.
+ * Return 1 if found, 0 at the end, or -1 on error.
+ */
 int
 dbnext(const struct db *db, size_t *offset, struct field *name)
 {
