@@ -29,6 +29,9 @@ static int	passwd(void);
 static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
+/* TODO: Disable core dumps and protect sensitive data in memory. */
+/* TODO: Verify database directory ownership and permissions and secure locking. */
+/* TODO: Reject Unicode control characters in database text fields. */
 /* TODO: Implement TOTP support. */
 /* TODO: Add an explicit option to generate entry passwords. */
 
