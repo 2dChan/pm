@@ -13,9 +13,9 @@ and a salt.
 A 32-byte key is derived from the master password and salt using Argon2id
 version 1.3 with 256 MiB of memory, 4 passes, and parallelism 1.
 The Argon2id secret and associated data inputs are empty.
-The data is encrypted with XChaCha20-Poly1305 using the derived key and
+The data is encrypted with AES-256-GCM using the derived key and
 nonce.
-The 44-byte header is used as additional authenticated data.
+The 32-byte header is used as additional authenticated data.
 The salt and nonce are generated using a cryptographically secure random
 number generator.
 A new salt is generated when the database is created or the master password
@@ -32,11 +32,11 @@ Format version:
 .Li 0x01 .
 .It Bytes 4\(en19
 Random 16-byte salt.
-.It Bytes 20\(en43
-Random 24-byte nonce.
-.It Offset 44
+.It Bytes 20\(en31
+Random 12-byte nonce.
+.It Offset 32
 Encrypted user data, N bytes, up to 16 MiB.
-.It Offset 44 + N
+.It Offset 32 + N
 16-byte authentication tag.
 .El
 .Pp

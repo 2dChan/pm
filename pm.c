@@ -17,7 +17,7 @@ static void	entryname(char *, size_t, int, char **);
 static int	derivekey(unsigned char [DB_KEY_LEN],
     const unsigned char [DB_SALT_LEN],
     int);
-static int	opendb(struct db *, unsigned char [DB_KEY_LEN]);
+static int	opendb(struct db *, unsigned char [DB_KEY_LEN], int);
 static int	savedb(struct db *, const unsigned char [DB_KEY_LEN]);
 static int	addentry(char *);
 static int	getentry(char *);
@@ -147,7 +147,7 @@ derivekey(unsigned char key[DB_KEY_LEN],
 	}
 
 	if (crypto_pwhash(key, DB_KEY_LEN, pass, len, salt, opslimit, memlimit,
-	    DB_KDF_ALG) != 0) {
+	    crypto_pwhash_ALG_ARGON2ID13) != 0) {
 		warnx("failed to derive database key");
 		goto fail;
 	}
@@ -163,20 +163,31 @@ fail:
 }
 
 static int
-opendb(struct db *db, unsigned char key[DB_KEY_LEN])
+opendb(struct db *db, unsigned char key[DB_KEY_LEN], int create)
 {
 	switch (dbread(db)) {
 	case -1:
 		warn("read database");
 		return -1;
 	case 1:
-		warnx("database not found");
-		return -1;
+		if (!create) {
+			warnx("database not found");
+			return -1;
+		}
+		if (confirm("Database not found. Create it? [y/N] ") == 0) {
+			warnx("database creation declined");
+			return -1;
+		}
+		dbinit(db);
+		return derivekey(key, db->header + DB_SALT_OFFSET, 1);
 	}
 	if (derivekey(key, db->header + DB_SALT_OFFSET, 0) == -1)
 		return -1;
 	if (dbdecrypt(db, key) == -1) {
-		warnx("invalid password or corrupted database");
+		if (errno == EBADMSG)
+			warnx("invalid password or corrupted database");
+		else
+			warn("decrypt database failed");
 		return -1;
 	}
 	return 0;
@@ -188,7 +199,7 @@ savedb(struct db *db, const unsigned char key[DB_KEY_LEN])
 	int res;
 
 	if (dbencrypt(db, key) == -1) {
-		warnx("encrypt database failed");
+		warn("encrypt database failed");
 		return -1;
 	}
 	res = dbwrite(db);
@@ -217,28 +228,8 @@ addentry(char *name)
 		return 1;
 	}
 
-	switch (dbread(&db)) {
-	case -1:
-		warn("read database");
+	if (opendb(&db, key, 1) == -1)
 		goto fail;
-	case 0:
-		if (derivekey(key, db.header + DB_SALT_OFFSET, 0) == -1)
-			goto fail;
-		if (dbdecrypt(&db, key) == -1) {
-			warnx("invalid password or corrupted database");
-			goto fail;
-		}
-		break;
-	case 1:
-		if (confirm("Database not found. Create it? [y/N] ") == 0) {
-			warnx("database creation declined");
-			goto fail;
-		}
-		dbinit(&db);
-		if (derivekey(key, db.header + DB_SALT_OFFSET, 1) == -1)
-			goto fail;
-		break;
-	}
 
 	res = dbfind(&db, name);
 	if (res == -1) {
@@ -325,7 +316,7 @@ getentry(char *name)
 	unsigned char key[DB_KEY_LEN];
 	int res;
 
-	if (opendb(&db, key) == -1)
+	if (opendb(&db, key, 0) == -1)
 		goto fail;
 	sodium_memzero(key, sizeof(key));
 
@@ -377,7 +368,7 @@ editentry(char *name)
 		return 1;
 	}
 
-	if (opendb(&db, key) == -1)
+	if (opendb(&db, key, 0) == -1)
 		goto fail;
 
 	res = dbget(&db, name, &entry);
@@ -477,7 +468,7 @@ rmentry(char *name)
 		return 1;
 	}
 
-	if (opendb(&db, key) == -1)
+	if (opendb(&db, key, 0) == -1)
 		goto fail;
 
 	snprintf(prompt, sizeof(prompt), "Remove entry '%s'? [y/N] ", name);
@@ -523,7 +514,7 @@ lsentries(void)
 	unsigned char key[DB_KEY_LEN];
 	int res;
 
-	res = opendb(&db, key);
+	res = opendb(&db, key, 0);
 	sodium_memzero(key, sizeof(key));
 	if (res == -1) {
 		sodium_memzero(db.data, db.len);
@@ -561,7 +552,7 @@ passwd(void)
 		warn("lock database");
 		return 1;
 	}
-	if (opendb(&db, key) == -1)
+	if (opendb(&db, key, 0) == -1)
 		goto fail;
 	sodium_memzero(key, sizeof(key));
 

@@ -8,7 +8,7 @@ CFLAGS=		-std=c17 -O2 -Wall -Wpointer-arith -Wuninitialized \
 		-Wsign-compare -Wshadow -Werror=declaration-after-statement
 CPPFLAGS=
 LDFLAGS=
-LDLIBS=		-lsodium
+LDLIBS=		-lsodium -lcrypto
 
 PREFIX=		/usr/local
 BINDIR=		$(PREFIX)/bin

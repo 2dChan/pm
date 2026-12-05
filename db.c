@@ -10,6 +10,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <openssl/evp.h>
+
 #include "db.h"
 
 #define DB_PATH			"/db"
@@ -378,44 +380,89 @@ dbunlock(int fd)
 int
 dbdecrypt(struct db *db, const unsigned char key[DB_KEY_LEN])
 {
-	unsigned long long len;
+	EVP_CIPHER_CTX *ctx;
+	const unsigned char *nonce = db->header + DB_NONCE_OFFSET;
+	size_t ctlen;
+	int finlen, len;
 
 	if (db->len < DB_TAG_LEN || db->len > sizeof(db->data)) {
 		errno = EINVAL;
 		return -1;
 	}
 
-	if (crypto_aead_xchacha20poly1305_ietf_decrypt(db->data, &len, NULL,
-	    db->data, db->len, db->header, sizeof(db->header),
-	    db->header + DB_NONCE_OFFSET, key) != 0)
-		return -1;
-	db->len = (size_t)len;
-
-	if (dbcheck(db) == -1) {
-		sodium_memzero(db->data, db->len);
-		db->len = 0;
+	ctlen = db->len - DB_TAG_LEN;
+	if ((ctx = EVP_CIPHER_CTX_new()) == NULL) {
+		errno = EIO;
 		return -1;
 	}
+	if (EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, key, nonce) != 1)
+		goto fail_evp;
+	if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, DB_TAG_LEN,
+	    db->data + ctlen) != 1)
+		goto fail_evp;
+	if (EVP_DecryptUpdate(ctx, NULL, &len, db->header,
+	    sizeof(db->header)) != 1)
+		goto fail_evp;
+	if (EVP_DecryptUpdate(ctx, db->data, &len, db->data, (int)ctlen) != 1)
+		goto fail_evp;
+	if (EVP_DecryptFinal_ex(ctx, db->data + len, &finlen) != 1) {
+		errno = EBADMSG;
+		goto fail;
+	}
+	db->len = (size_t)len + (size_t)finlen;
+
+	if (dbcheck(db) == -1)
+		goto fail;
+	EVP_CIPHER_CTX_free(ctx);
 	return 0;
+
+fail_evp:
+	errno = EIO;
+fail:
+	EVP_CIPHER_CTX_free(ctx);
+	sodium_memzero(db->data, db->len);
+	db->len = 0;
+	return -1;
 }
 
 int
 dbencrypt(struct db *db, const unsigned char key[DB_KEY_LEN])
 {
-	unsigned long long len;
+	EVP_CIPHER_CTX *ctx;
+	unsigned char *nonce = db->header + DB_NONCE_OFFSET;
+	int finlen, len;
 
 	if (dbcheck(db) == -1)
 		return -1;
 
-	randombytes_buf(db->header + DB_NONCE_OFFSET,
-	    crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
-	if (crypto_aead_xchacha20poly1305_ietf_encrypt(db->data, &len,
-	    db->data, db->len, db->header, sizeof(db->header), NULL,
-	    db->header + DB_NONCE_OFFSET, key) != 0)
+	if ((ctx = EVP_CIPHER_CTX_new()) == NULL) {
+		errno = EIO;
 		return -1;
-	db->len = (size_t)len;
+	}
+	randombytes_buf(nonce, DB_NONCE_LEN);
+	if (EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, key, nonce) != 1)
+		goto fail;
+	if (EVP_EncryptUpdate(ctx, NULL, &len, db->header,
+	    sizeof(db->header)) != 1)
+		goto fail;
+	if (EVP_EncryptUpdate(ctx, db->data, &len, db->data, (int)db->len) != 1)
+		goto fail;
+	if (EVP_EncryptFinal_ex(ctx, db->data + len, &finlen) != 1)
+		goto fail;
+	if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, DB_TAG_LEN,
+	    db->data + len + finlen) != 1)
+		goto fail;
+	EVP_CIPHER_CTX_free(ctx);
+	db->len = (size_t)len + (size_t)finlen + DB_TAG_LEN;
 	sodium_memzero(db->data + db->len, sizeof(db->data) - db->len);
 	return 0;
+
+fail:
+	EVP_CIPHER_CTX_free(ctx);
+	sodium_memzero(db->data, db->len);
+	db->len = 0;
+	errno = EIO;
+	return -1;
 }
 
 /* Initialize a new unencrypted database in memory. */

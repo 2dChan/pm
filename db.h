@@ -23,20 +23,20 @@ struct entry {
 	struct field notes;
 };
 
+#define DB_KEY_LEN		32
+
 #define DB_MAGIC		"PMD"
 #define DB_VERSION		1
 
-#define DB_KDF_ALG		crypto_pwhash_ALG_ARGON2ID13
-#define DB_SALT_LEN		crypto_pwhash_SALTBYTES
-#define DB_KEY_LEN		crypto_aead_xchacha20poly1305_ietf_KEYBYTES
-
-#define DB_HEADER_LEN		44
+#define DB_SALT_LEN		16
+#define DB_NONCE_LEN		12
 #define DB_CIPHERTEXT_MAX_LEN	(16U * 1024 * 1024)
-#define DB_TAG_LEN		crypto_aead_xchacha20poly1305_ietf_ABYTES
+#define DB_TAG_LEN		16
 
-#define DB_VERSION_OFFSET	3
-#define DB_SALT_OFFSET		4
-#define DB_NONCE_OFFSET		20
+#define DB_VERSION_OFFSET	(sizeof(DB_MAGIC) - 1)
+#define DB_SALT_OFFSET		(DB_VERSION_OFFSET + 1)
+#define DB_NONCE_OFFSET		(DB_SALT_OFFSET + DB_SALT_LEN)
+#define DB_HEADER_LEN		(DB_NONCE_OFFSET + DB_NONCE_LEN)
 
 struct db {
 	unsigned char	header[DB_HEADER_LEN];
