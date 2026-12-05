@@ -139,7 +139,8 @@ validname(struct field f)
 	size_t i;
 	unsigned char c;
 
-	if (f.data == NULL || f.len == 0 || f.len > ENTRY_NAME_MAX_LEN)
+	if (f.data == NULL || f.len == 0 || f.len > ENTRY_NAME_MAX_LEN ||
+	    f.data[0] == '-')
 		return 0;
 	for (i = 0; i < f.len; i++) {
 		c = f.data[i];
