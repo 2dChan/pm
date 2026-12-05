@@ -495,7 +495,10 @@ fail:
 	return -1;
 }
 
-/* Write an encrypted database under the database lock and replace the file. */
+/*
+ * Write an encrypted database.
+ * Return 0 on success, 1 if directory synchronization fails, or -1 on error.
+ */
 int
 dbwrite(const struct db *db)
 {
@@ -526,10 +529,13 @@ dbwrite(const struct db *db)
 		goto failunlink;
 	if (rename(tmp, path) == -1)
 		goto failunlink;
-	if (fsync(dirfd) == -1)
-		goto faildir;
-	if (close(dirfd) == -1)
-		return -1;
+	if (fsync(dirfd) == -1) {
+		save_errno = errno;
+		(void)close(dirfd);
+		errno = save_errno;
+		return 1;
+	}
+	(void)close(dirfd);
 	return 0;
 
 failfile:

@@ -181,14 +181,19 @@ opendb(struct db *db, unsigned char key[DB_KEY_LEN])
 static int
 savedb(struct db *db, const unsigned char key[DB_KEY_LEN])
 {
+	int res;
+
 	if (dbencrypt(db, key) == -1) {
 		warnx("encrypt database failed");
 		return -1;
 	}
-	if (dbwrite(db) == -1) {
+	res = dbwrite(db);
+	if (res == -1) {
 		warn("write database");
 		return -1;
 	}
+	if (res == 1)
+		warn("sync database directory");
 	return 0;
 }
 
