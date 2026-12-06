@@ -45,7 +45,6 @@ static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
 /* TODO: Disable core dumps and protect sensitive data in memory. */
-/* TODO: Verify database directory ownership and permissions and secure locking. */
 /* TODO: Implement TOTP support. */
 
 static int
