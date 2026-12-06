@@ -13,6 +13,14 @@
 
 #define PASSWORD_MAX_LEN 1024
 
+#define FLAG_USERNAME	(1 << 0)
+#define FLAG_PASSWORD	(1 << 1)
+#define FLAG_TOTP	(1 << 2)
+#define FLAG_NOTES	(1 << 3)
+#define FLAG_NAME	(1 << 4)
+#define	FLAG_ALL	(FLAG_USERNAME | FLAG_PASSWORD | FLAG_TOTP | \
+			    FLAG_NOTES | FLAG_NAME)
+
 static int	sandbox(int);
 static int	confirm(const char *);
 static int	getfield(const char *, char *, size_t);
@@ -24,8 +32,8 @@ static int	derivekey(unsigned char [DB_KEY_LEN],
 static int	opendb(struct db *, unsigned char [DB_KEY_LEN], int);
 static int	savedb(struct db *, const unsigned char [DB_KEY_LEN]);
 static int	addentry(char *);
-static int	getentry(char *);
-static int	editentry(char *);
+static int	getentry(char *, int);
+static int	editentry(char *, int);
 static int	rmentry(char *);
 static int	lsentries(void);
 static int	passwd(void);
@@ -341,7 +349,7 @@ fail:
 }
 
 static int
-getentry(char *name)
+getentry(char *name, int flags)
 {
 	static struct db db;
 	struct entry entry;
@@ -367,14 +375,15 @@ getentry(char *name)
 		goto fail;
 	}
 
-	printf("Name: %.*s\n", (int)entry.name.len, entry.name.data);
-	if (entry.username.len != 0)
+	if (flags & FLAG_NAME)
+		printf("Name: %.*s\n", (int)entry.name.len, entry.name.data);
+	if ((flags & FLAG_USERNAME) && entry.username.len != 0)
 		printf("Username: %.*s\n", (int)entry.username.len,
 		    entry.username.data);
-	if (entry.password.len != 0)
+	if ((flags & FLAG_PASSWORD) && entry.password.len != 0)
 		printf("Password: %.*s\n", (int)entry.password.len,
 		    entry.password.data);
-	if (entry.notes.len != 0)
+	if ((flags & FLAG_NOTES) && entry.notes.len != 0)
 		printf("Notes: %.*s\n", (int)entry.notes.len, entry.notes.data);
 	if (fflush(stdout) == EOF || ferror(stdout)) {
 		warn("write entry");
@@ -390,7 +399,7 @@ fail:
 }
 
 static int
-editentry(char *name)
+editentry(char *name, int flags)
 {
 	static struct db db;
 	struct entry entry;
@@ -423,43 +432,49 @@ editentry(char *name)
 	}
 
 	fprintf(stderr, "Empty: keep, '-': clear\n");
-	if (getfield("Username: ", username, sizeof(username)) == -1) {
-		warn("read username");
-		goto fail;
-	}
-	if (username[0] != '\0') {
-		entry.username.data = (const unsigned char *)username;
-		if (strcmp(username, "-") == 0)
-			entry.username.len = 0;
-		else
-			entry.username.len = strlen(username);
-	}
-	if (readpassphrase("Password: ", password, sizeof(password),
-	    RPP_REQUIRE_TTY) == NULL) {
-		warn("read password");
-		goto fail;
-	}
-	if (password[0] != '\0') {
-		if (strlen(password) > sizeof(password) - 2) {
-			warnx("password is too long");
+	if (flags & FLAG_USERNAME) {
+		if (getfield("Username: ", username, sizeof(username)) == -1) {
+			warn("read username");
 			goto fail;
 		}
-		entry.password.data = (const unsigned char *)password;
-		if (strcmp(password, "-") == 0)
-			entry.password.len = 0;
-		else
-			entry.password.len = strlen(password);
+		if (username[0] != '\0') {
+			entry.username.data = (const unsigned char *)username;
+			if (strcmp(username, "-") == 0)
+				entry.username.len = 0;
+			else
+				entry.username.len = strlen(username);
+		}
 	}
-	if (getfield("Notes: ", notes, sizeof(notes)) == -1) {
-		warn("read notes");
-		goto fail;
+	if (flags & FLAG_PASSWORD) {
+		if (readpassphrase("Password: ", password, sizeof(password),
+		    RPP_REQUIRE_TTY) == NULL) {
+			warn("read password");
+			goto fail;
+		}
+		if (password[0] != '\0') {
+			if (strlen(password) > sizeof(password) - 2) {
+				warnx("password is too long");
+				goto fail;
+			}
+			entry.password.data = (const unsigned char *)password;
+			if (strcmp(password, "-") == 0)
+				entry.password.len = 0;
+			else
+				entry.password.len = strlen(password);
+		}
 	}
-	if (notes[0] != '\0') {
-		entry.notes.data = (const unsigned char *)notes;
-		if (strcmp(notes, "-") == 0)
-			entry.notes.len = 0;
-		else
-			entry.notes.len = strlen(notes);
+	if (flags & FLAG_NOTES) {
+		if (getfield("Notes: ", notes, sizeof(notes)) == -1) {
+			warn("read notes");
+			goto fail;
+		}
+		if (notes[0] != '\0') {
+			entry.notes.data = (const unsigned char *)notes;
+			if (strcmp(notes, "-") == 0)
+				entry.notes.len = 0;
+			else
+				entry.notes.len = strlen(notes);
+		}
 	}
 
 	res = dbedit(&db, entry);
@@ -637,7 +652,8 @@ fail:
 static _Noreturn void
 usage(void)
 {
-	fprintf(stderr, "usage: pm {add|get|edit|rm} [name]\n"
+	fprintf(stderr, "usage: pm {add|rm} [name]\n"
+	    "       pm {get|edit} [-uptn] [name]\n"
 	    "       pm {ls|passwd}\n");
 	exit(1);
 }
@@ -647,6 +663,7 @@ main(int argc, char *argv[])
 {
 	const char *cmd;
 	char name[ENTRY_NAME_MAX_LEN + 1];
+	int ch, flags;
 
 #ifdef __OpenBSD__
 	if (pledge("stdio rpath wpath cpath flock tty unveil", NULL) == -1)
@@ -657,31 +674,69 @@ main(int argc, char *argv[])
 
 	if (argc < 2)
 		usage();
+	argc--;
+	argv++;
+	cmd = argv[0];
 
-	cmd = argv[1];
+	flags = 0;
+	while ((ch = getopt(argc, argv, "uptn")) != -1) {
+		switch (ch) {
+		case 'u':
+			flags |= FLAG_USERNAME;
+			break;
+		case 'p':
+			flags |= FLAG_PASSWORD;
+			break;
+		case 't':
+			flags |= FLAG_TOTP;
+			break;
+		case 'n':
+			flags |= FLAG_NOTES;
+			break;
+		default:
+			usage();
+		}
+	}
+	argc -= optind;
+	argv += optind;
+
 	if (strcmp(cmd, "add") == 0) {
-		entryname(name, sizeof(name), argc - 2, argv + 2);
+		if (flags != 0)
+			usage();
+		entryname(name, sizeof(name), argc, argv);
 		return addentry(name);
 	}
 	if (strcmp(cmd, "get") == 0) {
-		entryname(name, sizeof(name), argc - 2, argv + 2);
-		return getentry(name);
+		if (flags & ~(FLAG_USERNAME | FLAG_PASSWORD | FLAG_TOTP |
+		    FLAG_NOTES))
+			usage();
+		if (flags == 0)
+			flags = FLAG_ALL;
+		entryname(name, sizeof(name), argc, argv);
+		return getentry(name, flags);
 	}
 	if (strcmp(cmd, "edit") == 0) {
-		entryname(name, sizeof(name), argc - 2, argv + 2);
-		return editentry(name);
+		if (flags & ~(FLAG_USERNAME | FLAG_PASSWORD | FLAG_TOTP |
+		    FLAG_NOTES))
+			usage();
+		if (flags == 0)
+			flags = FLAG_ALL;
+		entryname(name, sizeof(name), argc, argv);
+		return editentry(name, flags);
 	}
 	if (strcmp(cmd, "rm") == 0) {
-		entryname(name, sizeof(name), argc - 2, argv + 2);
+		if (flags != 0)
+			usage();
+		entryname(name, sizeof(name), argc, argv);
 		return rmentry(name);
 	}
 	if (strcmp(cmd, "ls") == 0) {
-		if (argc != 2)
+		if (flags != 0 || argc != 0)
 			usage();
 		return lsentries();
 	}
 	if (strcmp(cmd, "passwd") == 0) {
-		if (argc != 2)
+		if (flags != 0 || argc != 0)
 			usage();
 		return passwd();
 	}

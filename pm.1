@@ -44,13 +44,31 @@ The commands are as follows:
 Create a new entry.
 If the database does not exist, create it.
 An existing entry cannot be overwritten.
-.It Cm get Op Ar name
+.It Cm get Op Fl uptn Op Ar name
 Display the fields of an entry.
 Empty fields are omitted.
-For TOTP, display the current code.
-The TOTP secret is not displayed.
-.It Cm edit Op Ar name
+.Bl -tag -width Ds
+.It Fl u
+Display the username.
+.It Fl p
+Display the password.
+.It Fl t
+Display the TOTP code.
+.It Fl n
+Display the notes.
+.El
+.It Cm edit Op Fl uptn Op Ar name
 Edit an existing entry.
+.Bl -tag -width Ds
+.It Fl u
+Edit the username.
+.It Fl p
+Edit the password.
+.It Fl t
+Edit the TOTP secret.
+.It Fl n
+Edit the notes.
+.El
 .It Cm rm Op Ar name
 Remove an entry.
 Prompt for confirmation before removing it.
