@@ -1,3 +1,11 @@
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+#ifdef __APPLE__
+#include <sys/ptrace.h>
+#endif
+#include <sys/resource.h>
+
 #include <err.h>
 #include <errno.h>
 #include <limits.h>
@@ -23,6 +31,7 @@
 #define	FLAG_ALL	(FLAG_USERNAME | FLAG_PASSWORD | FLAG_TOTP | \
 			    FLAG_NOTES | FLAG_NAME)
 
+static void	protectprocess(void);
 static int	sandbox(int);
 static int	confirm(const char *);
 static int	getfield(const char *, char *, size_t);
@@ -44,8 +53,25 @@ static int	passwd(void);
 static _Noreturn void	usage(void);
 
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
-/* TODO: Disable core dumps and protect sensitive data in memory. */
+/* TODO: Protect sensitive data in memory. */
 /* TODO: Implement TOTP support. */
+
+static void
+protectprocess(void)
+{
+	const struct rlimit corelimit = { 0, 0 };
+
+	if (setrlimit(RLIMIT_CORE, &corelimit) == -1)
+		err(1, "setrlimit RLIMIT_CORE");
+#ifdef __APPLE__
+	if (ptrace(PT_DENY_ATTACH, 0, NULL, 0) == -1)
+		err(1, "ptrace PT_DENY_ATTACH");
+#endif
+#ifdef __linux__
+	if (prctl(PR_SET_DUMPABLE, 0L) == -1)
+		err(1, "prctl PR_SET_DUMPABLE");
+#endif
+}
 
 static int
 sandbox(int rw)
@@ -704,8 +730,10 @@ int
 main(int argc, char *argv[])
 {
 	const char *cmd;
-	char name[ENTRY_NAME_MAX_LEN + 1];
 	int ch, flags;
+	char name[ENTRY_NAME_MAX_LEN + 1];
+
+	protectprocess();
 
 #ifdef __OpenBSD__
 	if (pledge("stdio rpath wpath cpath flock tty unveil", NULL) == -1)
