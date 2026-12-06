@@ -16,9 +16,6 @@
 #include "db.h"
 #include "openbsd-compat/openbsd-compat.h"
 
-#define DB_PATH			"/db"
-#define DB_TMP_PATH		"/db.tmp"
-
 #define FIELD_LEN_SIZE		2
 #define ENTRY_PACKED_MAX_LEN	(FIELD_LEN_SIZE + ENTRY_NAME_MAX_LEN + \
 				 FIELD_LEN_SIZE + ENTRY_USR_MAX_LEN + \
@@ -56,6 +53,8 @@ static int	readfield(const struct db *, size_t *, struct field *);
 static ssize_t	packentry(unsigned char *, size_t, struct entry);
 static int	dbcheck(const struct db *);
 static int	dbscan(const struct db *, struct field, size_t *);
+static int	opendbdir(void);
+static int	checkdbfileat(int, const char *);
 
 static ssize_t
 readupto(int fd, unsigned char *buf, size_t size)
@@ -328,6 +327,54 @@ invalid:
 	return -1;
 }
 
+static int
+opendbdir(void)
+{
+	struct stat st;
+	char path[PATH_MAX];
+	int fd, save_errno;
+
+	if (dbpath(path, sizeof(path), "") == -1)
+		return -1;
+	fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd == -1)
+		return -1;
+	if (fstat(fd, &st) == -1)
+		goto fail;
+	if (st.st_uid != geteuid() || (st.st_mode & 077) != 0) {
+		errno = EACCES;
+		goto fail;
+	}
+	return fd;
+
+fail:
+	save_errno = errno;
+	close(fd);
+	errno = save_errno;
+	return -1;
+}
+
+static int
+checkdbfileat(int dirfd, const char *name)
+{
+	struct stat st;
+
+	if (fstatat(dirfd, name, &st, AT_SYMLINK_NOFOLLOW) == -1) {
+		if (errno == ENOENT)
+			return 0;
+		return -1;
+	}
+	if (!S_ISREG(st.st_mode)) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (st.st_uid != geteuid() || (st.st_mode & 077) != 0) {
+		errno = EACCES;
+		return -1;
+	}
+	return 0;
+}
+
 int
 dbsecprotect(void)
 {
@@ -374,23 +421,32 @@ int
 dblock(void)
 {
 	struct stat st;
-	int fd, save_errno;
+	int dirfd, fd, save_errno;
 	char path[PATH_MAX];
 
 	if (dbpath(path, sizeof(path), "") == -1)
 		return -1;
 	if (mkdir(path, 0700) == -1 && errno != EEXIST)
 		return -1;
-	if (dbpath(path, sizeof(path), "/db.lock") == -1)
+	if ((dirfd = opendbdir()) == -1)
 		return -1;
-	fd = open(path, O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC,
-	    0600);
-	if (fd == -1)
+
+	if ((fd = openat(dirfd, "db.lock", O_RDWR | O_CREAT | O_NONBLOCK |
+	    O_NOFOLLOW | O_CLOEXEC, 0600)) == -1) {
+		save_errno = errno;
+		close(dirfd);
+		errno = save_errno;
 		return -1;
+	}
+	close(dirfd);
 	if (fstat(fd, &st) == -1)
 		goto fail;
 	if (!S_ISREG(st.st_mode)) {
 		errno = EINVAL;
+		goto fail;
+	}
+	if (st.st_uid != geteuid() || (st.st_mode & 077) != 0) {
+		errno = EACCES;
 		goto fail;
 	}
 	if (flock(fd, LOCK_EX) == -1)
@@ -518,22 +574,29 @@ dbread(struct db *db)
 {
 	struct stat st;
 	ssize_t n;
-	int fd, save_errno;
+	int dirfd, fd, save_errno;
 	unsigned char extra;
-	char path[PATH_MAX];
 
-	if (dbpath(path, sizeof(path), DB_PATH) == -1)
-		return -1;
-	fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
-	if (fd == -1) {
+	if ((dirfd = opendbdir()) == -1)
+		return errno == ENOENT ? 1 : -1;
+	if ((fd = openat(dirfd, "db", O_RDONLY | O_NONBLOCK | O_NOFOLLOW |
+	    O_CLOEXEC)) == -1) {
+		save_errno = errno;
+		close(dirfd);
+		errno = save_errno;
 		if (errno == ENOENT)
 			return 1;
 		return -1;
 	}
+	close(dirfd);
 	if (fstat(fd, &st) == -1)
 		goto fail;
 	if (!S_ISREG(st.st_mode)) {
 		errno = EINVAL;
+		goto fail;
+	}
+	if (st.st_uid != geteuid() || (st.st_mode & 077) != 0) {
+		errno = EACCES;
 		goto fail;
 	}
 
@@ -584,22 +647,21 @@ int
 dbwrite(const struct db *db)
 {
 	int dirfd, fd, save_errno;
-	char dir[PATH_MAX], path[PATH_MAX], tmp[PATH_MAX];
 
 	if (db->len < DB_TAG_LEN || db->len > sizeof(db->data)) {
 		errno = EINVAL;
 		return -1;
 	}
-	if (dbpath(dir, sizeof(dir), "") == -1 ||
-	    dbpath(path, sizeof(path), DB_PATH) == -1 ||
-	    dbpath(tmp, sizeof(tmp), DB_TMP_PATH) == -1)
+	if ((dirfd = opendbdir()) == -1)
 		return -1;
-	if ((dirfd = open(dir, O_RDONLY | O_CLOEXEC)) == -1)
-		return -1;
-	if (unlink(tmp) == -1 && errno != ENOENT)
+
+	if (checkdbfileat(dirfd, "db") == -1)
 		goto faildir;
-	fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-	if (fd == -1)
+
+	if (unlinkat(dirfd, "db.tmp", 0) == -1 && errno != ENOENT)
+		goto faildir;
+	if ((fd = openat(dirfd, "db.tmp", O_WRONLY | O_CREAT | O_EXCL |
+	    O_CLOEXEC, 0600)) == -1)
 		goto faildir;
 	if (writeall(fd, db->header, sizeof(db->header)) == -1 ||
 	    writeall(fd, db->data, db->len) == -1)
@@ -608,15 +670,15 @@ dbwrite(const struct db *db)
 		goto failfile;
 	if (close(fd) == -1)
 		goto failunlink;
-	if (rename(tmp, path) == -1)
+	if (renameat(dirfd, "db.tmp", dirfd, "db") == -1)
 		goto failunlink;
 	if (fsync(dirfd) == -1) {
 		save_errno = errno;
-		(void)close(dirfd);
+		close(dirfd);
 		errno = save_errno;
 		return 1;
 	}
-	(void)close(dirfd);
+	close(dirfd);
 	return 0;
 
 failfile:
@@ -625,7 +687,7 @@ failfile:
 	errno = save_errno;
 failunlink:
 	save_errno = errno;
-	unlink(tmp);
+	unlinkat(dirfd, "db.tmp", 0);
 	errno = save_errno;
 faildir:
 	save_errno = errno;

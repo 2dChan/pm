@@ -90,15 +90,16 @@ Change the database master password.
 .It Pa ~/.pm/db
 Password database; see
 .Xr pm 5 .
-The database file must not be a symbolic link.
-The
-.Pa ~/.pm
-directory may be a symbolic link.
 .It Pa ~/.pm/db.lock
 Lock file for concurrent access to the database.
 .It Pa ~/.pm/db.tmp
 Temporary file used when saving the database.
 .El
+.Pp
+The
+.Pa ~/.pm
+directory, database, and lock file must be owned by the effective user,
+have no group or other permission bits set, and not be symbolic links.
 .Sh EXIT STATUS
 .Ex -std
 .Sh SEE ALSO
