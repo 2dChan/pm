@@ -49,7 +49,8 @@ Entries are stored in ascending bytewise order by name, independent of locale.
 Entry names are limited to 255 bytes, usernames and passwords to 1024 bytes
 each, TOTP secrets to 128 bytes, and notes to 16384 bytes.
 For the remaining fields, a zero length indicates that the field is absent.
-Text fields are encoded as UTF-8 without NUL bytes.
+Text fields are encoded as UTF-8 and must not contain control characters
+or line and paragraph separators.
 The TOTP secret is stored as binary data.
 .Sh SEE ALSO
 .Xr pm 1

@@ -133,7 +133,7 @@ validname(struct field f)
 	return 1;
 }
 
-/* Validate UTF-8 without NUL bytes; see RFC 3629. */
+/* Accept valid UTF-8 without control characters or line separators. */
 static int
 validutf8(struct field f)
 {
@@ -142,8 +142,8 @@ validutf8(struct field f)
 
 	for (i = 0; i < f.len;) {
 		ch = f.data[i++];
-		if (ch > 0 && ch < 0x80)
-			continue;
+		if (ch < 0x80)
+			goto checkctrl;
 		if (ch >= 0xc2 && ch <= 0xdf) {
 			ch &= 0x1f;
 			n = 1;
@@ -168,6 +168,10 @@ validutf8(struct field f)
 		}
 		/* Reject overlong sequences, surrogates, and invalid code points. */
 		if (ch < min || ch > 0x10ffff || (ch >= 0xd800 && ch <= 0xdfff))
+			return 0;
+checkctrl:
+		if (ch < 0x20 || (ch >= 0x7f && ch <= 0x9f) ||
+		    ch == 0x2028 || ch == 0x2029)
 			return 0;
 	}
 	return 1;
@@ -212,9 +216,13 @@ packentry(unsigned char *data, size_t size, struct entry e)
 		    (f[i].len != 0 && f[i].data == NULL))
 			goto invalid;
 	}
-	if (!validname(e.name) || !validutf8(e.username) ||
-	    !validutf8(e.password) || !validutf8(e.notes))
+	if (!validname(e.name))
 		goto invalid;
+	if (!validutf8(e.username) || !validutf8(e.password) ||
+	    !validutf8(e.notes)) {
+		errno = EILSEQ;
+		return -1;
+	}
 
 	total = 0;
 	for (i = 0; i < FIELD_COUNT; i++)

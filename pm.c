@@ -35,7 +35,6 @@ static _Noreturn void	usage(void);
 /* TODO: Handle termination signals and clear sensitive data before exiting. */
 /* TODO: Disable core dumps and protect sensitive data in memory. */
 /* TODO: Verify database directory ownership and permissions and secure locking. */
-/* TODO: Reject Unicode control characters in database text fields. */
 /* TODO: Implement TOTP support. */
 /* TODO: Add an explicit option to generate entry passwords. */
 
@@ -310,7 +309,10 @@ addentry(char *name)
 	entry.notes.len = strlen(notes);
 
 	if (dbadd(&db, entry) == -1) {
-		warn("add entry");
+		if (errno == EILSEQ)
+			warnx("invalid field");
+		else
+			warn("add entry");
 		goto fail;
 	}
 	explicit_bzero(username, sizeof(username));
@@ -462,7 +464,10 @@ editentry(char *name)
 
 	res = dbedit(&db, entry);
 	if (res == -1) {
-		warn("edit entry");
+		if (errno == EILSEQ)
+			warnx("invalid field");
+		else
+			warn("edit entry");
 		goto fail;
 	}
 	if (res == 0) {
