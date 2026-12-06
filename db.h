@@ -43,6 +43,7 @@ struct db {
 	size_t		len;
 };
 
+int	dbpath(char *, size_t, const char *);
 int	dblock(void);
 int	dbunlock(int);
 int	dbdecrypt(struct db *, const unsigned char [DB_KEY_LEN]);

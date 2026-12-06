@@ -42,7 +42,6 @@ static const size_t field_limits[FIELD_COUNT] = {
 	[FIELD_NOTES] = ENTRY_NOTES_MAX_LEN
 };
 
-static int	dbpath(char *, size_t, const char *);
 static ssize_t	readupto(int, unsigned char *, size_t);
 static int	writeall(int, const unsigned char *, size_t);
 static int	namecmp(struct field, struct field);
@@ -52,27 +51,6 @@ static int	readfield(const struct db *, size_t *, struct field *);
 static ssize_t	packentry(unsigned char *, size_t, struct entry);
 static int	dbcheck(const struct db *);
 static int	dbscan(const struct db *, struct field, size_t *);
-
-static int
-dbpath(char *path, size_t size, const char *suffix)
-{
-	const char *home;
-	int ret;
-
-	home = getenv("HOME");
-	if (home == NULL || *home == '\0') {
-		errno = EINVAL;
-		return -1;
-	}
-	ret = snprintf(path, size, "%s/.pm%s", home, suffix);
-	if (ret < 0)
-		return -1;
-	if ((size_t)ret >= size) {
-		errno = ENAMETOOLONG;
-		return -1;
-	}
-	return 0;
-}
 
 static ssize_t
 readupto(int fd, unsigned char *buf, size_t size)
@@ -336,6 +314,27 @@ dbscan(const struct db *db, struct field target, size_t *offset)
 invalid:
 	errno = EINVAL;
 	return -1;
+}
+
+int
+dbpath(char *path, size_t size, const char *suffix)
+{
+	const char *home;
+	int ret;
+
+	home = getenv("HOME");
+	if (home == NULL || *home == '\0') {
+		errno = EINVAL;
+		return -1;
+	}
+	ret = snprintf(path, size, "%s/.pm%s", home, suffix);
+	if (ret < 0)
+		return -1;
+	if ((size_t)ret >= size) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	return 0;
 }
 
 int

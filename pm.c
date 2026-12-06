@@ -1,16 +1,19 @@
 #include <err.h>
 #include <errno.h>
+#include <limits.h>
 #include <readpassphrase.h>
 #include <sodium.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "openbsd-compat/openbsd-compat.h"
 #include "db.h"
 
 #define PASSWORD_MAX_LEN 1024
 
+static int	sandbox(int);
 static int	confirm(const char *);
 static int	getfield(const char *, char *, size_t);
 static int	normalizename(char *);
@@ -35,6 +38,28 @@ static _Noreturn void	usage(void);
 /* TODO: Reject Unicode control characters in database text fields. */
 /* TODO: Implement TOTP support. */
 /* TODO: Add an explicit option to generate entry passwords. */
+
+static int
+sandbox(int rw)
+{
+#ifdef __OpenBSD__
+	const char *perm;
+	char path[PATH_MAX];
+
+	if (dbpath(path, sizeof(path), "") == -1 ||
+	    unveil(path, rw ? "rwc" : "r") == -1 ||
+	    unveil("/dev/tty", "rw") == -1 ||
+	    unveil(NULL, NULL) == -1)
+		return -1;
+
+	perm = rw ? "stdio rpath wpath cpath flock tty" : "stdio rpath tty";
+	if (pledge(perm, NULL) == -1)
+		return -1;
+#else
+	(void)rw;
+#endif
+	return 0;
+}
 
 static int
 confirm(const char *prompt)
@@ -228,6 +253,10 @@ addentry(char *name)
 		warn("lock database");
 		return 1;
 	}
+	if (sandbox(1) == -1) {
+		warn("sandbox");
+		goto fail;
+	}
 
 	if (opendb(&db, key, 1) == -1)
 		goto fail;
@@ -317,6 +346,11 @@ getentry(char *name)
 	unsigned char key[DB_KEY_LEN];
 	int res;
 
+	if (sandbox(0) == -1) {
+		warn("sandbox");
+		return 1;
+	}
+
 	if (opendb(&db, key, 0) == -1)
 		goto fail;
 	explicit_bzero(key, sizeof(key));
@@ -367,6 +401,10 @@ editentry(char *name)
 	if ((lockfd = dblock()) == -1) {
 		warn("lock database");
 		return 1;
+	}
+	if (sandbox(1) == -1) {
+		warn("sandbox");
+		goto fail;
 	}
 
 	if (opendb(&db, key, 0) == -1)
@@ -468,6 +506,10 @@ rmentry(char *name)
 		warn("lock database");
 		return 1;
 	}
+	if (sandbox(1) == -1) {
+		warn("sandbox");
+		goto fail;
+	}
 
 	if (opendb(&db, key, 0) == -1)
 		goto fail;
@@ -515,6 +557,11 @@ lsentries(void)
 	unsigned char key[DB_KEY_LEN];
 	int res;
 
+	if (sandbox(0) == -1) {
+		warn("sandbox");
+		return 1;
+	}
+
 	res = opendb(&db, key, 0);
 	explicit_bzero(key, sizeof(key));
 	if (res == -1) {
@@ -552,6 +599,10 @@ passwd(void)
 	if ((lockfd = dblock()) == -1) {
 		warn("lock database");
 		return 1;
+	}
+	if (sandbox(1) == -1) {
+		warn("sandbox");
+		goto fail;
 	}
 	if (opendb(&db, key, 0) == -1)
 		goto fail;
@@ -592,6 +643,10 @@ main(int argc, char *argv[])
 	const char *cmd;
 	char name[ENTRY_NAME_MAX_LEN + 1];
 
+#ifdef __OpenBSD__
+	if (pledge("stdio rpath wpath cpath flock tty unveil", NULL) == -1)
+		err(1, "pledge");
+#endif
 	if (sodium_init() < 0)
 		errx(1, "failed to initialize libsodium");
 
