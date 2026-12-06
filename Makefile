@@ -1,5 +1,5 @@
 PROG=		pm
-SRCS=		pm.c db.c
+SRCS=		pm.c db.c openbsd-compat/explicit_bzero.c
 OBJS=		$(SRCS:.c=.o)
 
 CC=		cc
@@ -19,7 +19,7 @@ all: $(PROG)
 $(PROG): $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
-$(OBJS): db.h
+$(OBJS): db.h openbsd-compat/openbsd-compat.h
 
 .c.o:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@

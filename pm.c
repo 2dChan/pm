@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "openbsd-compat/openbsd-compat.h"
 #include "db.h"
 
 #define PASSWORD_MAX_LEN 1024
@@ -143,7 +144,7 @@ derivekey(unsigned char key[DB_KEY_LEN],
 			warnx("master passwords do not match");
 			goto fail;
 		}
-		sodium_memzero(pass2, sizeof(pass2));
+		explicit_bzero(pass2, sizeof(pass2));
 	}
 
 	if (crypto_pwhash(key, DB_KEY_LEN, pass, len, salt, opslimit, memlimit,
@@ -151,14 +152,14 @@ derivekey(unsigned char key[DB_KEY_LEN],
 		warnx("failed to derive database key");
 		goto fail;
 	}
-	sodium_memzero(pass, sizeof(pass));
-	sodium_memzero(&len, sizeof(len));
+	explicit_bzero(pass, sizeof(pass));
+	explicit_bzero(&len, sizeof(len));
 	return 0;
 
 fail:
-	sodium_memzero(pass, sizeof(pass));
-	sodium_memzero(pass2, sizeof(pass2));
-	sodium_memzero(&len, sizeof(len));
+	explicit_bzero(pass, sizeof(pass));
+	explicit_bzero(pass2, sizeof(pass2));
+	explicit_bzero(&len, sizeof(len));
 	return -1;
 }
 
@@ -283,13 +284,13 @@ addentry(char *name)
 		warn("add entry");
 		goto fail;
 	}
-	sodium_memzero(username, sizeof(username));
-	sodium_memzero(password, sizeof(password));
-	sodium_memzero(notes, sizeof(notes));
+	explicit_bzero(username, sizeof(username));
+	explicit_bzero(password, sizeof(password));
+	explicit_bzero(notes, sizeof(notes));
 
 	if (savedb(&db, key) == -1)
 		goto fail;
-	sodium_memzero(key, sizeof(key));
+	explicit_bzero(key, sizeof(key));
 
 	if (dbunlock(lockfd) == -1) {
 		warn("unlock database");
@@ -298,11 +299,11 @@ addentry(char *name)
 	return 0;
 
 fail:
-	sodium_memzero(username, sizeof(username));
-	sodium_memzero(password, sizeof(password));
-	sodium_memzero(notes, sizeof(notes));
-	sodium_memzero(key, sizeof(key));
-	sodium_memzero(db.data, db.len);
+	explicit_bzero(username, sizeof(username));
+	explicit_bzero(password, sizeof(password));
+	explicit_bzero(notes, sizeof(notes));
+	explicit_bzero(key, sizeof(key));
+	explicit_bzero(db.data, db.len);
 	if (dbunlock(lockfd) == -1)
 		warn("unlock database");
 	return 1;
@@ -318,7 +319,7 @@ getentry(char *name)
 
 	if (opendb(&db, key, 0) == -1)
 		goto fail;
-	sodium_memzero(key, sizeof(key));
+	explicit_bzero(key, sizeof(key));
 
 	res = dbget(&db, name, &entry);
 	if (res == -1) {
@@ -343,12 +344,12 @@ getentry(char *name)
 		warn("write entry");
 		goto fail;
 	}
-	sodium_memzero(db.data, db.len);
+	explicit_bzero(db.data, db.len);
 	return 0;
 
 fail:
-	sodium_memzero(key, sizeof(key));
-	sodium_memzero(db.data, db.len);
+	explicit_bzero(key, sizeof(key));
+	explicit_bzero(db.data, db.len);
 	return 1;
 }
 
@@ -430,13 +431,13 @@ editentry(char *name)
 		warnx("entry not found");
 		goto fail;
 	}
-	sodium_memzero(username, sizeof(username));
-	sodium_memzero(password, sizeof(password));
-	sodium_memzero(notes, sizeof(notes));
+	explicit_bzero(username, sizeof(username));
+	explicit_bzero(password, sizeof(password));
+	explicit_bzero(notes, sizeof(notes));
 
 	if (savedb(&db, key) == -1)
 		goto fail;
-	sodium_memzero(key, sizeof(key));
+	explicit_bzero(key, sizeof(key));
 
 	if (dbunlock(lockfd) == -1) {
 		warn("unlock database");
@@ -445,11 +446,11 @@ editentry(char *name)
 	return 0;
 
 fail:
-	sodium_memzero(username, sizeof(username));
-	sodium_memzero(password, sizeof(password));
-	sodium_memzero(notes, sizeof(notes));
-	sodium_memzero(key, sizeof(key));
-	sodium_memzero(db.data, db.len);
+	explicit_bzero(username, sizeof(username));
+	explicit_bzero(password, sizeof(password));
+	explicit_bzero(notes, sizeof(notes));
+	explicit_bzero(key, sizeof(key));
+	explicit_bzero(db.data, db.len);
 	if (dbunlock(lockfd) == -1)
 		warn("unlock database");
 	return 1;
@@ -489,7 +490,7 @@ rmentry(char *name)
 
 	if (savedb(&db, key) == -1)
 		goto fail;
-	sodium_memzero(key, sizeof(key));
+	explicit_bzero(key, sizeof(key));
 
 	if (dbunlock(lockfd) == -1) {
 		warn("unlock database");
@@ -498,8 +499,8 @@ rmentry(char *name)
 	return 0;
 
 fail:
-	sodium_memzero(key, sizeof(key));
-	sodium_memzero(db.data, db.len);
+	explicit_bzero(key, sizeof(key));
+	explicit_bzero(db.data, db.len);
 	if (dbunlock(lockfd) == -1)
 		warn("unlock database");
 	return 1;
@@ -515,9 +516,9 @@ lsentries(void)
 	int res;
 
 	res = opendb(&db, key, 0);
-	sodium_memzero(key, sizeof(key));
+	explicit_bzero(key, sizeof(key));
 	if (res == -1) {
-		sodium_memzero(db.data, db.len);
+		explicit_bzero(db.data, db.len);
 		return 1;
 	}
 
@@ -525,11 +526,11 @@ lsentries(void)
 	while ((res = dbnext(&db, &off, &name)) == 1) {
 		if (printf("%.*s\n", (int)name.len, name.data) < 0) {
 			warn("write entry names");
-			sodium_memzero(db.data, db.len);
+			explicit_bzero(db.data, db.len);
 			return 1;
 		}
 	}
-	sodium_memzero(db.data, db.len);
+	explicit_bzero(db.data, db.len);
 	if (res == -1) {
 		warn("read entry names");
 		return 1;
@@ -554,14 +555,14 @@ passwd(void)
 	}
 	if (opendb(&db, key, 0) == -1)
 		goto fail;
-	sodium_memzero(key, sizeof(key));
+	explicit_bzero(key, sizeof(key));
 
-	randombytes_buf(db.header + DB_SALT_OFFSET, DB_SALT_LEN);
+	arc4random_buf(db.header + DB_SALT_OFFSET, DB_SALT_LEN);
 	if (derivekey(key, db.header + DB_SALT_OFFSET, 1) == -1)
 		goto fail;
 	if (savedb(&db, key) == -1)
 		goto fail;
-	sodium_memzero(key, sizeof(key));
+	explicit_bzero(key, sizeof(key));
 
 	if (dbunlock(lockfd) == -1) {
 		warn("unlock database");
@@ -570,8 +571,8 @@ passwd(void)
 	return 0;
 
 fail:
-	sodium_memzero(key, sizeof(key));
-	sodium_memzero(db.data, db.len);
+	explicit_bzero(key, sizeof(key));
+	explicit_bzero(db.data, db.len);
 	if (dbunlock(lockfd) == -1)
 		warn("unlock database");
 	return 1;

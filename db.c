@@ -12,6 +12,7 @@
 
 #include <openssl/evp.h>
 
+#include "openbsd-compat/openbsd-compat.h"
 #include "db.h"
 
 #define DB_PATH			"/db"
@@ -420,7 +421,7 @@ fail_evp:
 	errno = EIO;
 fail:
 	EVP_CIPHER_CTX_free(ctx);
-	sodium_memzero(db->data, db->len);
+	explicit_bzero(db->data, db->len);
 	db->len = 0;
 	return -1;
 }
@@ -439,7 +440,7 @@ dbencrypt(struct db *db, const unsigned char key[DB_KEY_LEN])
 		errno = EIO;
 		return -1;
 	}
-	randombytes_buf(nonce, DB_NONCE_LEN);
+	arc4random_buf(nonce, DB_NONCE_LEN);
 	if (EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, key, nonce) != 1)
 		goto fail;
 	if (EVP_EncryptUpdate(ctx, NULL, &len, db->header,
@@ -454,12 +455,12 @@ dbencrypt(struct db *db, const unsigned char key[DB_KEY_LEN])
 		goto fail;
 	EVP_CIPHER_CTX_free(ctx);
 	db->len = (size_t)len + (size_t)finlen + DB_TAG_LEN;
-	sodium_memzero(db->data + db->len, sizeof(db->data) - db->len);
+	explicit_bzero(db->data + db->len, sizeof(db->data) - db->len);
 	return 0;
 
 fail:
 	EVP_CIPHER_CTX_free(ctx);
-	sodium_memzero(db->data, db->len);
+	explicit_bzero(db->data, db->len);
 	db->len = 0;
 	errno = EIO;
 	return -1;
@@ -472,7 +473,7 @@ dbinit(struct db *db)
 	memset(db->header, 0, sizeof(db->header));
 	memcpy(db->header, DB_MAGIC, sizeof(DB_MAGIC) - 1);
 	db->header[DB_VERSION_OFFSET] = DB_VERSION;
-	randombytes_buf(db->header + DB_SALT_OFFSET, DB_SALT_LEN);
+	arc4random_buf(db->header + DB_SALT_OFFSET, DB_SALT_LEN);
 	db->len = 0;
 }
 
@@ -630,7 +631,7 @@ dbadd(struct db *db, struct entry entry)
 
 done:
 	save_errno = errno;
-	sodium_memzero(data, total);
+	explicit_bzero(data, total);
 	errno = save_errno;
 	return res;
 }
@@ -691,16 +692,16 @@ dbedit(struct db *db, struct entry entry)
 	newlen = (size_t)n;
 	len = end - start;
 	if (newlen > DB_CIPHERTEXT_MAX_LEN - db->len + len) {
-		sodium_memzero(data, newlen);
+		explicit_bzero(data, newlen);
 		errno = EFBIG;
 		return -1;
 	}
 	memmove(db->data + start + newlen, db->data + end, db->len - end);
 	memcpy(db->data + start, data, newlen);
-	sodium_memzero(data, newlen);
+	explicit_bzero(data, newlen);
 	if (newlen < len) {
 		diff = len - newlen;
-		sodium_memzero(db->data + db->len - diff, diff);
+		explicit_bzero(db->data + db->len - diff, diff);
 	}
 	db->len = db->len - len + newlen;
 	return 1;
@@ -734,7 +735,7 @@ dbrm(struct db *db, const char *name)
 	memmove(db->data + start, db->data + end, db->len - end);
 	len = end - start;
 	db->len -= len;
-	sodium_memzero(db->data + db->len, len);
+	explicit_bzero(db->data + db->len, len);
 	return 1;
 }
 

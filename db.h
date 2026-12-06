@@ -2,7 +2,6 @@
 #define DB_H
 
 #include <stddef.h>
-#include <sodium.h>
 
 #define ENTRY_NAME_MAX_LEN	255
 #define ENTRY_USERNAME_MAX_LEN	1024
