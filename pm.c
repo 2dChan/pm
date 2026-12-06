@@ -12,18 +12,21 @@
 #include "db.h"
 
 #define PASSWORD_MAX_LEN 1024
+#define GENERATED_PASSWORD_LEN 32
 
 #define FLAG_USERNAME	(1 << 0)
 #define FLAG_PASSWORD	(1 << 1)
 #define FLAG_TOTP	(1 << 2)
 #define FLAG_NOTES	(1 << 3)
 #define FLAG_NAME	(1 << 4)
+#define FLAG_GENERATE	(1 << 5)
 #define	FLAG_ALL	(FLAG_USERNAME | FLAG_PASSWORD | FLAG_TOTP | \
 			    FLAG_NOTES | FLAG_NAME)
 
 static int	sandbox(int);
 static int	confirm(const char *);
 static int	getfield(const char *, char *, size_t);
+static int	genpassword(char *, size_t);
 static int	normalizename(char *);
 static void	entryname(char *, size_t, int, char **);
 static int	derivekey(unsigned char [DB_KEY_LEN],
@@ -31,7 +34,7 @@ static int	derivekey(unsigned char [DB_KEY_LEN],
     int);
 static int	opendb(struct db *, unsigned char [DB_KEY_LEN], int);
 static int	savedb(struct db *, const unsigned char [DB_KEY_LEN]);
-static int	addentry(char *);
+static int	addentry(char *, int);
 static int	getentry(char *, int);
 static int	editentry(char *, int);
 static int	rmentry(char *);
@@ -44,7 +47,6 @@ static _Noreturn void	usage(void);
 /* TODO: Disable core dumps and protect sensitive data in memory. */
 /* TODO: Verify database directory ownership and permissions and secure locking. */
 /* TODO: Implement TOTP support. */
-/* TODO: Add an explicit option to generate entry passwords. */
 
 static int
 sandbox(int rw)
@@ -105,6 +107,24 @@ getfield(const char *prompt, char *buf, size_t size)
 		return -1;
 	}
 	buf[len] = '\0';
+	return 0;
+}
+
+static int
+genpassword(char *password, size_t size)
+{
+	static const char chars[] =
+	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	    "!@#$%^&*()-_=+[]{}:,.?;~";
+	size_t i;
+
+	if (size <= GENERATED_PASSWORD_LEN) {
+		errno = EINVAL;
+		return -1;
+	}
+	for (i = 0; i < GENERATED_PASSWORD_LEN; i++)
+		password[i] = chars[arc4random_uniform(sizeof(chars) - 1)];
+	password[i] = '\0';
 	return 0;
 }
 
@@ -246,10 +266,10 @@ savedb(struct db *db, const unsigned char key[DB_KEY_LEN])
 }
 
 static int
-addentry(char *name)
+addentry(char *name, int flags)
 {
 	static struct db db;
-	struct entry entry = { 0 };
+	struct entry ent = { 0 };
 	int lockfd, res;
 	unsigned char key[DB_KEY_LEN];
 	char notes[ENTRY_NOTES_MAX_LEN + 1];
@@ -278,8 +298,8 @@ addentry(char *name)
 		goto fail;
 	}
 
-	entry.name.data = (const unsigned char *)name;
-	entry.name.len = strlen(name);
+	ent.name.data = (const unsigned char *)name;
+	ent.name.len = strlen(name);
 	if (getfield("Username: ", username, sizeof(username)) == -1) {
 		warn("read username");
 		goto fail;
@@ -288,15 +308,25 @@ addentry(char *name)
 		warnx("username cannot be \"-\"");
 		goto fail;
 	}
-	entry.username.data = (const unsigned char *)username;
-	entry.username.len = strlen(username);
-	if (readpassphrase("Password: ", password, sizeof(password),
+	ent.username.data = (const unsigned char *)username;
+	ent.username.len = strlen(username);
+	if (flags & FLAG_GENERATE) {
+		if (genpassword(password, sizeof(password)) == -1) {
+			warn("generate password");
+			goto fail;
+		}
+		res = printf("Password: %s\n", password);
+		if (res < 0 || fflush(stdout) == EOF) {
+			warn("write password");
+			goto fail;
+		}
+	} else if (readpassphrase("Password: ", password, sizeof(password),
 	    RPP_REQUIRE_TTY) == NULL) {
 		warn("read password");
 		goto fail;
 	}
-	entry.password.len = strlen(password);
-	if (entry.password.len > sizeof(password) - 2) {
+	ent.password.len = strlen(password);
+	if (ent.password.len > sizeof(password) - 2) {
 		warnx("password is too long");
 		goto fail;
 	}
@@ -304,7 +334,7 @@ addentry(char *name)
 		warnx("password cannot be \"-\"");
 		goto fail;
 	}
-	entry.password.data = (const unsigned char *)password;
+	ent.password.data = (const unsigned char *)password;
 	if (getfield("Notes: ", notes, sizeof(notes)) == -1) {
 		warn("read notes");
 		goto fail;
@@ -313,10 +343,10 @@ addentry(char *name)
 		warnx("notes cannot be \"-\"");
 		goto fail;
 	}
-	entry.notes.data = (const unsigned char *)notes;
-	entry.notes.len = strlen(notes);
+	ent.notes.data = (const unsigned char *)notes;
+	ent.notes.len = strlen(notes);
 
-	if (dbadd(&db, entry) == -1) {
+	if (dbadd(&db, ent) == -1) {
 		if (errno == EILSEQ)
 			warnx("invalid field");
 		else
@@ -352,7 +382,7 @@ static int
 getentry(char *name, int flags)
 {
 	static struct db db;
-	struct entry entry;
+	struct entry ent;
 	unsigned char key[DB_KEY_LEN];
 	int res;
 
@@ -365,7 +395,7 @@ getentry(char *name, int flags)
 		goto fail;
 	explicit_bzero(key, sizeof(key));
 
-	res = dbget(&db, name, &entry);
+	res = dbget(&db, name, &ent);
 	if (res == -1) {
 		warn("search database");
 		goto fail;
@@ -376,15 +406,15 @@ getentry(char *name, int flags)
 	}
 
 	if (flags & FLAG_NAME)
-		printf("Name: %.*s\n", (int)entry.name.len, entry.name.data);
-	if ((flags & FLAG_USERNAME) && entry.username.len != 0)
-		printf("Username: %.*s\n", (int)entry.username.len,
-		    entry.username.data);
-	if ((flags & FLAG_PASSWORD) && entry.password.len != 0)
-		printf("Password: %.*s\n", (int)entry.password.len,
-		    entry.password.data);
-	if ((flags & FLAG_NOTES) && entry.notes.len != 0)
-		printf("Notes: %.*s\n", (int)entry.notes.len, entry.notes.data);
+		printf("Name: %.*s\n", (int)ent.name.len, ent.name.data);
+	if ((flags & FLAG_USERNAME) && ent.username.len != 0)
+		printf("Username: %.*s\n", (int)ent.username.len,
+		    ent.username.data);
+	if ((flags & FLAG_PASSWORD) && ent.password.len != 0)
+		printf("Password: %.*s\n", (int)ent.password.len,
+		    ent.password.data);
+	if ((flags & FLAG_NOTES) && ent.notes.len != 0)
+		printf("Notes: %.*s\n", (int)ent.notes.len, ent.notes.data);
 	if (fflush(stdout) == EOF || ferror(stdout)) {
 		warn("write entry");
 		goto fail;
@@ -402,7 +432,7 @@ static int
 editentry(char *name, int flags)
 {
 	static struct db db;
-	struct entry entry;
+	struct entry ent;
 	int lockfd, res;
 	unsigned char key[DB_KEY_LEN];
 	char notes[ENTRY_NOTES_MAX_LEN + 1];
@@ -421,7 +451,7 @@ editentry(char *name, int flags)
 	if (opendb(&db, key, 0) == -1)
 		goto fail;
 
-	res = dbget(&db, name, &entry);
+	res = dbget(&db, name, &ent);
 	if (res == -1) {
 		warn("search database");
 		goto fail;
@@ -438,16 +468,27 @@ editentry(char *name, int flags)
 			goto fail;
 		}
 		if (username[0] != '\0') {
-			entry.username.data = (const unsigned char *)username;
+			ent.username.data = (const unsigned char *)username;
 			if (strcmp(username, "-") == 0)
-				entry.username.len = 0;
+				ent.username.len = 0;
 			else
-				entry.username.len = strlen(username);
+				ent.username.len = strlen(username);
 		}
 	}
 	if (flags & FLAG_PASSWORD) {
-		if (readpassphrase("Password: ", password, sizeof(password),
-		    RPP_REQUIRE_TTY) == NULL) {
+		if (flags & FLAG_GENERATE) {
+			if (genpassword(password, sizeof(password)) == -1) {
+				warn("generate password");
+				goto fail;
+			}
+			res = printf("Old password: %.*s\nNew password: %s\n",
+			    (int)ent.password.len, ent.password.data, password);
+			if (res < 0 || fflush(stdout) == EOF) {
+				warn("write passwords");
+				goto fail;
+			}
+		} else if (readpassphrase("Password: ", password,
+		    sizeof(password), RPP_REQUIRE_TTY) == NULL) {
 			warn("read password");
 			goto fail;
 		}
@@ -456,11 +497,11 @@ editentry(char *name, int flags)
 				warnx("password is too long");
 				goto fail;
 			}
-			entry.password.data = (const unsigned char *)password;
+			ent.password.data = (const unsigned char *)password;
 			if (strcmp(password, "-") == 0)
-				entry.password.len = 0;
+				ent.password.len = 0;
 			else
-				entry.password.len = strlen(password);
+				ent.password.len = strlen(password);
 		}
 	}
 	if (flags & FLAG_NOTES) {
@@ -469,15 +510,15 @@ editentry(char *name, int flags)
 			goto fail;
 		}
 		if (notes[0] != '\0') {
-			entry.notes.data = (const unsigned char *)notes;
+			ent.notes.data = (const unsigned char *)notes;
 			if (strcmp(notes, "-") == 0)
-				entry.notes.len = 0;
+				ent.notes.len = 0;
 			else
-				entry.notes.len = strlen(notes);
+				ent.notes.len = strlen(notes);
 		}
 	}
 
-	res = dbedit(&db, entry);
+	res = dbedit(&db, ent);
 	if (res == -1) {
 		if (errno == EILSEQ)
 			warnx("invalid field");
@@ -652,8 +693,10 @@ fail:
 static _Noreturn void
 usage(void)
 {
-	fprintf(stderr, "usage: pm {add|rm} [name]\n"
-	    "       pm {get|edit} [-uptn] [name]\n"
+	fprintf(stderr, "usage: pm add [-g] [name]\n"
+	    "       pm get [-uptn] [name]\n"
+	    "       pm edit [-guptn] [name]\n"
+	    "       pm rm [name]\n"
 	    "       pm {ls|passwd}\n");
 	exit(1);
 }
@@ -679,8 +722,11 @@ main(int argc, char *argv[])
 	cmd = argv[0];
 
 	flags = 0;
-	while ((ch = getopt(argc, argv, "uptn")) != -1) {
+	while ((ch = getopt(argc, argv, "gnptu")) != -1) {
 		switch (ch) {
+		case 'g':
+			flags |= FLAG_GENERATE;
+			break;
 		case 'u':
 			flags |= FLAG_USERNAME;
 			break;
@@ -701,10 +747,10 @@ main(int argc, char *argv[])
 	argv += optind;
 
 	if (strcmp(cmd, "add") == 0) {
-		if (flags != 0)
+		if (flags & ~FLAG_GENERATE)
 			usage();
 		entryname(name, sizeof(name), argc, argv);
-		return addentry(name);
+		return addentry(name, flags);
 	}
 	if (strcmp(cmd, "get") == 0) {
 		if (flags & ~(FLAG_USERNAME | FLAG_PASSWORD | FLAG_TOTP |
@@ -717,10 +763,12 @@ main(int argc, char *argv[])
 	}
 	if (strcmp(cmd, "edit") == 0) {
 		if (flags & ~(FLAG_USERNAME | FLAG_PASSWORD | FLAG_TOTP |
-		    FLAG_NOTES))
+		    FLAG_NOTES | FLAG_GENERATE))
 			usage();
 		if (flags == 0)
 			flags = FLAG_ALL;
+		if (flags & FLAG_GENERATE)
+			flags |= FLAG_PASSWORD;
 		entryname(name, sizeof(name), argc, argv);
 		return editentry(name, flags);
 	}

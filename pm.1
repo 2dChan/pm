@@ -40,10 +40,15 @@ is omitted,
 prompts for it.
 The commands are as follows:
 .Bl -tag -width Ds
-.It Cm add Op Ar name
+.It Cm add Op Fl g Op Ar name
 Create a new entry.
 If the database does not exist, create it.
 An existing entry cannot be overwritten.
+.Bl -tag -width Ds
+.It Fl g
+Generate a 32-character password using ASCII letters, digits, and symbols.
+Display the generated password.
+.El
 .It Cm get Op Fl uptn Op Ar name
 Display the fields of an entry.
 Empty fields are omitted.
@@ -57,9 +62,12 @@ Display the TOTP code.
 .It Fl n
 Display the notes.
 .El
-.It Cm edit Op Fl uptn Op Ar name
+.It Cm edit Op Fl gnptu Op Ar name
 Edit an existing entry.
 .Bl -tag -width Ds
+.It Fl g
+Generate a 32-character password using ASCII letters, digits, and symbols.
+Display the old and new passwords.
 .It Fl u
 Edit the username.
 .It Fl p
