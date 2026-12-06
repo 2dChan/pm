@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-#include "openbsd-compat.h"
+#include "openbsd-compat/openbsd-compat.h"
 
 void
 explicit_bzero(void *p, size_t n)

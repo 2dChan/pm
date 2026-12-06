@@ -6,7 +6,7 @@ CC=		cc
 CFLAGS=		-std=c17 -O2 -Wall -Wpointer-arith -Wuninitialized \
 		-Wstrict-prototypes -Wmissing-prototypes -Wunused \
 		-Wsign-compare -Wshadow -Werror=declaration-after-statement
-CPPFLAGS=
+CPPFLAGS+=	-I.
 LDFLAGS=
 LDLIBS=		-lsodium -lcrypto
 
