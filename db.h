@@ -4,8 +4,8 @@
 #include <stddef.h>
 
 #define ENTRY_NAME_MAX_LEN	255
-#define ENTRY_USERNAME_MAX_LEN	1024
-#define ENTRY_PASSWORD_MAX_LEN	1024
+#define ENTRY_USR_MAX_LEN	1024
+#define ENTRY_PASS_MAX_LEN	1024
 #define ENTRY_TOTP_MAX_LEN	128
 #define ENTRY_NOTES_MAX_LEN	(16U * 1024)
 
@@ -16,8 +16,8 @@ struct field {
 
 struct entry {
 	struct field name;
-	struct field username;
-	struct field password;
+	struct field usr;
+	struct field pass;
 	struct field totp;
 	struct field notes;
 };
@@ -44,6 +44,8 @@ struct db {
 };
 
 int	dbpath(char *, size_t, const char *);
+int	dbsecprotect(void);
+void	dbseczero(void);
 int	dblock(void);
 int	dbunlock(int);
 int	dbdecrypt(struct db *, const unsigned char [DB_KEY_LEN]);

@@ -104,6 +104,10 @@ Temporary file used when saving the database.
 .Sh SEE ALSO
 .Xr pm 5
 .Sh CAVEATS
+.Nm
+locks sensitive buffers in memory and exits if locking fails.
+The locked-memory limit must allow more than 16 MiB.
+.Pp
 Entry names supplied on the command line may be recorded in shell history
 or exposed in process listings.
 .Pp

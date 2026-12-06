@@ -1,43 +1,48 @@
 #include <sys/types.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <openssl/evp.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-#include <openssl/evp.h>
-
-#include "openbsd-compat/openbsd-compat.h"
 #include "db.h"
+#include "openbsd-compat/openbsd-compat.h"
 
 #define DB_PATH			"/db"
 #define DB_TMP_PATH		"/db.tmp"
 
 #define FIELD_LEN_SIZE		2
 #define ENTRY_PACKED_MAX_LEN	(FIELD_LEN_SIZE + ENTRY_NAME_MAX_LEN + \
-				 FIELD_LEN_SIZE + ENTRY_USERNAME_MAX_LEN + \
-				 FIELD_LEN_SIZE + ENTRY_PASSWORD_MAX_LEN + \
+				 FIELD_LEN_SIZE + ENTRY_USR_MAX_LEN + \
+				 FIELD_LEN_SIZE + ENTRY_PASS_MAX_LEN + \
 				 FIELD_LEN_SIZE + ENTRY_TOTP_MAX_LEN + \
 				 FIELD_LEN_SIZE + ENTRY_NOTES_MAX_LEN)
 
 enum {
 	FIELD_NAME,
-	FIELD_USERNAME,
-	FIELD_PASSWORD,
+	FIELD_USR,
+	FIELD_PASS,
 	FIELD_TOTP,
 	FIELD_NOTES,
 	FIELD_COUNT
 };
 
+static struct {
+	unsigned char ent[ENTRY_PACKED_MAX_LEN];
+} sec;
+
 static const size_t field_limits[FIELD_COUNT] = {
 	[FIELD_NAME] = ENTRY_NAME_MAX_LEN,
-	[FIELD_USERNAME] = ENTRY_USERNAME_MAX_LEN,
-	[FIELD_PASSWORD] = ENTRY_PASSWORD_MAX_LEN,
+	[FIELD_USR] = ENTRY_USR_MAX_LEN,
+	[FIELD_PASS] = ENTRY_PASS_MAX_LEN,
 	[FIELD_TOTP] = ENTRY_TOTP_MAX_LEN,
 	[FIELD_NOTES] = ENTRY_NOTES_MAX_LEN
 };
@@ -204,8 +209,8 @@ packentry(unsigned char *data, size_t size, struct entry e)
 {
 	struct field f[FIELD_COUNT] = {
 		[FIELD_NAME] = e.name,
-		[FIELD_USERNAME] = e.username,
-		[FIELD_PASSWORD] = e.password,
+		[FIELD_USR] = e.usr,
+		[FIELD_PASS] = e.pass,
 		[FIELD_TOTP] = e.totp,
 		[FIELD_NOTES] = e.notes
 	};
@@ -218,8 +223,7 @@ packentry(unsigned char *data, size_t size, struct entry e)
 	}
 	if (!validname(e.name))
 		goto invalid;
-	if (!validutf8(e.username) || !validutf8(e.password) ||
-	    !validutf8(e.notes)) {
+	if (!validutf8(e.usr) || !validutf8(e.pass) || !validutf8(e.notes)) {
 		errno = EILSEQ;
 		return -1;
 	}
@@ -322,6 +326,27 @@ dbscan(const struct db *db, struct field target, size_t *offset)
 invalid:
 	errno = EINVAL;
 	return -1;
+}
+
+int
+dbsecprotect(void)
+{
+	long page;
+	uintptr_t addr;
+	size_t off;
+
+	page = sysconf(_SC_PAGESIZE);
+	if (page <= 0)
+		return -1;
+	addr = (uintptr_t)&sec;
+	off = addr % (size_t)page;
+	return mlock((void *)(addr - off), sizeof(sec) + off);
+}
+
+void
+dbseczero(void)
+{
+	explicit_bzero(&sec, sizeof(sec));
 }
 
 int
@@ -615,32 +640,28 @@ dbadd(struct db *db, struct entry entry)
 {
 	size_t off, total;
 	ssize_t n;
-	int res, save_errno;
-	unsigned char data[ENTRY_PACKED_MAX_LEN];
 
-	res = dbscan(db, entry.name, &off);
-	if (res != 0) {
-		if (res == 1)
-			errno = EEXIST;
+	switch (dbscan(db, entry.name, &off)) {
+	case -1:
+		return -1;
+	case 1:
+		errno = EEXIST;
 		return -1;
 	}
-	if ((n = packentry(data, sizeof(data), entry)) == -1)
+	if ((n = packentry(sec.ent, sizeof(sec.ent), entry)) == -1)
 		return -1;
 	total = (size_t)n;
 	if (total > DB_CIPHERTEXT_MAX_LEN - db->len) {
+		explicit_bzero(sec.ent, total);
 		errno = EFBIG;
-		res = -1;
-		goto done;
+		return -1;
 	}
 	memmove(db->data + off + total, db->data + off, db->len - off);
-	memcpy(db->data + off, data, total);
+	memcpy(db->data + off, sec.ent, total);
 	db->len += total;
 
-done:
-	save_errno = errno;
-	explicit_bzero(data, total);
-	errno = save_errno;
-	return res;
+	explicit_bzero(sec.ent, total);
+	return 0;
 }
 
 /*
@@ -665,8 +686,8 @@ dbget(const struct db *db, const char *name, struct entry *entry)
 	if (res != 1)
 		return res;
 	if (readfield(db, &off, &entry->name) == -1 ||
-	    readfield(db, &off, &entry->username) == -1 ||
-	    readfield(db, &off, &entry->password) == -1 ||
+	    readfield(db, &off, &entry->usr) == -1 ||
+	    readfield(db, &off, &entry->pass) == -1 ||
 	    readfield(db, &off, &entry->totp) == -1 ||
 	    readfield(db, &off, &entry->notes) == -1)
 		return -1;
@@ -684,7 +705,6 @@ dbedit(struct db *db, struct entry entry)
 	size_t diff, end, i, len, newlen, start;
 	ssize_t n;
 	int res;
-	unsigned char data[ENTRY_PACKED_MAX_LEN];
 
 	res = dbscan(db, entry.name, &start);
 	if (res != 1)
@@ -694,18 +714,18 @@ dbedit(struct db *db, struct entry entry)
 		if (readfield(db, &end, &field) == -1)
 			return -1;
 	}
-	if ((n = packentry(data, sizeof(data), entry)) == -1)
+	if ((n = packentry(sec.ent, sizeof(sec.ent), entry)) == -1)
 		return -1;
 	newlen = (size_t)n;
 	len = end - start;
 	if (newlen > DB_CIPHERTEXT_MAX_LEN - db->len + len) {
-		explicit_bzero(data, newlen);
+		explicit_bzero(sec.ent, newlen);
 		errno = EFBIG;
 		return -1;
 	}
 	memmove(db->data + start + newlen, db->data + end, db->len - end);
-	memcpy(db->data + start, data, newlen);
-	explicit_bzero(data, newlen);
+	memcpy(db->data + start, sec.ent, newlen);
+	explicit_bzero(sec.ent, newlen);
 	if (newlen < len) {
 		diff = len - newlen;
 		explicit_bzero(db->data + db->len - diff, diff);
