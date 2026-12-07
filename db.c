@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "db.h"
+#include "io.h"
 #include "openbsd-compat/openbsd-compat.h"
 
 #define FIELD_LEN_SIZE		2
@@ -45,7 +46,6 @@ static const size_t field_limits[FIELD_COUNT] = {
 };
 
 static ssize_t	readupto(int, unsigned char *, size_t);
-static int	writeall(int, const unsigned char *, size_t);
 static int	namecmp(struct field, struct field);
 static int	validname(struct field);
 static int	validutf8(struct field);
@@ -79,28 +79,6 @@ readupto(int fd, unsigned char *buf, size_t size)
 		len += n;
 	}
 	return (ssize_t)len;
-}
-
-static int
-writeall(int fd, const unsigned char *buf, size_t size)
-{
-	ssize_t n;
-
-	while (size > 0) {
-		n = write(fd, buf, size);
-		if (n == -1) {
-			if (errno == EINTR)
-				continue;
-			return -1;
-		}
-		if (n == 0) {
-			errno = EIO;
-			return -1;
-		}
-		buf += n;
-		size -= (size_t)n;
-	}
-	return 0;
 }
 
 /* Compare names in bytewise order. */

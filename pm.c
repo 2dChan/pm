@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "db.h"
+#include "io.h"
 #include "openbsd-compat/openbsd-compat.h"
 
 #define MASTER_MAX_LEN 1024
@@ -54,6 +55,7 @@ static void	secprotect(void);
 static void	seczero(void);
 static int	confirm(const char *);
 static int	getfield(const char *, char *, size_t);
+static int	writefield(const char *, struct field);
 static int	genpass(char *, size_t);
 static int	normalizename(char *);
 static void	entryname(char *, size_t, int, char **);
@@ -208,6 +210,16 @@ getfield(const char *prompt, char *buf, size_t size)
 		return -1;
 	}
 	buf[len] = '\0';
+	return 0;
+}
+
+static int
+writefield(const char *label, struct field field)
+{
+	if (writeall(STDOUT_FILENO, label, strlen(label)) == -1 ||
+	    writeall(STDOUT_FILENO, field.data, field.len) == -1 ||
+	    writeall(STDOUT_FILENO, "\n", 1) == -1)
+		return -1;
 	return 0;
 }
 
@@ -480,11 +492,6 @@ addentry(int dirfd, char *name, int flags)
 			warn("generate password");
 			goto fail;
 		}
-		res = printf("Password: %s\n", sec.epass);
-		if (res < 0 || fflush(stdout) == EOF) {
-			warn("write password");
-			goto fail;
-		}
 	} else if (readpassphrase("Password: ", sec.epass, sizeof(sec.epass),
 	    RPP_REQUIRE_TTY) == NULL) {
 		warn("read password");
@@ -519,8 +526,14 @@ addentry(int dirfd, char *name, int flags)
 		goto fail;
 	}
 	explicit_bzero(sec.eusr, sizeof(sec.eusr));
-	explicit_bzero(sec.epass, sizeof(sec.epass));
 	explicit_bzero(sec.enote, sizeof(sec.enote));
+
+	if ((flags & FLAG_GENERATE) &&
+	    writefield("Password: ", ent.pass) == -1) {
+		warn("failed to print password");
+		goto fail;
+	}
+	explicit_bzero(sec.epass, sizeof(sec.epass));
 
 	if (savedb(dirfd, &sec.db, sec.key) == -1)
 		goto fail;
@@ -562,21 +575,22 @@ getentry(int dirfd, char *name, int flags)
 		goto fail;
 	}
 
-	if (flags & FLAG_NAME)
-		printf("Name: %.*s\n", (int)ent.name.len, ent.name.data);
-	if ((flags & FLAG_USR) && ent.usr.len != 0)
-		printf("Username: %.*s\n", (int)ent.usr.len, ent.usr.data);
-	if ((flags & FLAG_PASS) && ent.pass.len != 0)
-		printf("Password: %.*s\n", (int)ent.pass.len, ent.pass.data);
-	if ((flags & FLAG_NOTES) && ent.notes.len != 0)
-		printf("Notes: %.*s\n", (int)ent.notes.len, ent.notes.data);
-	if (fflush(stdout) == EOF || ferror(stdout)) {
-		warn("write entry");
-		goto fail;
-	}
+	if ((flags & FLAG_NAME) && writefield("Name: ", ent.name) == -1)
+		goto writefail;
+	if ((flags & FLAG_USR) && ent.usr.len != 0 &&
+	    writefield("Username: ", ent.usr) == -1)
+		goto writefail;
+	if ((flags & FLAG_PASS) && ent.pass.len != 0 &&
+	    writefield("Password: ", ent.pass) == -1)
+		goto writefail;
+	if ((flags & FLAG_NOTES) && ent.notes.len != 0 &&
+	    writefield("Notes: ", ent.notes) == -1)
+		goto writefail;
 	explicit_bzero(sec.db.data, sec.db.len);
 	return 0;
 
+writefail:
+	warn("write entry");
 fail:
 	explicit_bzero(sec.key, sizeof(sec.key));
 	explicit_bzero(sec.db.data, sec.db.len);
@@ -626,10 +640,8 @@ editentry(int dirfd, char *name, int flags)
 				warn("generate password");
 				goto fail;
 			}
-			res = printf("Old password: %.*s\nNew password: %s\n",
-			    (int)ent.pass.len, ent.pass.data, sec.epass);
-			if (res < 0 || fflush(stdout) == EOF) {
-				warn("write passwords");
+			if (writefield("Old password: ", ent.pass) == -1) {
+				warn("write old password");
 				goto fail;
 			}
 		} else if (readpassphrase("Password: ", sec.epass,
@@ -676,8 +688,14 @@ editentry(int dirfd, char *name, int flags)
 		goto fail;
 	}
 	explicit_bzero(sec.eusr, sizeof(sec.eusr));
-	explicit_bzero(sec.epass, sizeof(sec.epass));
 	explicit_bzero(sec.enote, sizeof(sec.enote));
+
+	if ((flags & FLAG_GENERATE) &&
+	    writefield("New password: ", ent.pass) == -1) {
+		warn("failed to print new password");
+		goto fail;
+	}
+	explicit_bzero(sec.epass, sizeof(sec.epass));
 
 	if (savedb(dirfd, &sec.db, sec.key) == -1)
 		goto fail;
