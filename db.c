@@ -393,7 +393,11 @@ dbsecprotect(void)
 void
 dbseczero(void)
 {
-	explicit_bzero(&sec, sizeof(sec));
+	volatile unsigned char *p = (volatile unsigned char *)&sec;
+	size_t i;
+
+	for (i = 0; i < sizeof(sec); i++)
+		p[i] = 0;
 }
 
 int

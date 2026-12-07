@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <readpassphrase.h>
+#include <signal.h>
 #include <sodium.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -43,18 +44,19 @@ static struct {
 	char eusr[ENTRY_USR_MAX_LEN + 1];
 } sec;
 
-static void	secprotect(void);
-static void	seczero(void);
+static void	sigsetup(void);
+static void	sigexit(int);
 static void	protectprocess(void);
 static int	sandbox(int);
+static void	secprotect(void);
+static void	seczero(void);
 static int	confirm(const char *);
 static int	getfield(const char *, char *, size_t);
 static int	genpass(char *, size_t);
 static int	normalizename(char *);
 static void	entryname(char *, size_t, int, char **);
 static int	derivekey(unsigned char [DB_KEY_LEN],
-    const unsigned char [DB_SALT_LEN],
-    int);
+    const unsigned char [DB_SALT_LEN], int);
 static int	opendb(struct db *, unsigned char [DB_KEY_LEN], int);
 static int	savedb(struct db *, const unsigned char [DB_KEY_LEN]);
 static int	addentry(char *, int);
@@ -66,37 +68,30 @@ static int	passwd(void);
 
 static _Noreturn void	usage(void);
 
-/* TODO: Handle termination signals and clear sensitive data before exiting. */
 /* TODO: Implement TOTP support. */
 
 static void
-secprotect(void)
+sigexit(int sig)
 {
-	long page;
-	uintptr_t addr;
-	size_t off;
-
-	page = sysconf(_SC_PAGESIZE);
-	if (page <= 0)
-		errx(1, "cannot determine memory page size");
-
-	addr = (uintptr_t)&sec;
-	off = addr % (size_t)page;
-	if (mlock((void *)(addr - off), sizeof(sec) + off) == -1)
-		err(1, "lock sensitive memory");
-
-	if (dbsecprotect() == -1)
-		err(1, "lock database sensitive memory");
-
-	if (atexit(seczero) != 0)
-		errx(1, "register sensitive memory cleanup");
+	seczero();
+	_exit(128 + sig);
 }
 
 static void
-seczero(void)
+sigsetup(void)
 {
-	explicit_bzero(&sec, sizeof(sec));
-	dbseczero();
+	static const int sigs[] = { SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGPIPE };
+	const size_t nsigs = sizeof(sigs) / sizeof(sigs[0]);
+	struct sigaction sa;
+	size_t i;
+
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = sigexit;
+	sigfillset(&sa.sa_mask);
+	for (i = 0; i < nsigs; i++) {
+		if (sigaction(sigs[i], &sa, NULL) == -1)
+			err(1, "install signal handler");
+	}
 }
 
 static void
@@ -136,6 +131,40 @@ sandbox(int rw)
 	(void)rw;
 #endif
 	return 0;
+}
+
+static void
+secprotect(void)
+{
+	long page;
+	uintptr_t addr;
+	size_t off;
+
+	page = sysconf(_SC_PAGESIZE);
+	if (page <= 0)
+		errx(1, "cannot determine memory page size");
+
+	addr = (uintptr_t)&sec;
+	off = addr % (size_t)page;
+	if (mlock((void *)(addr - off), sizeof(sec) + off) == -1)
+		err(1, "lock sensitive memory");
+
+	if (dbsecprotect() == -1)
+		err(1, "lock database sensitive memory");
+
+	if (atexit(seczero) != 0)
+		errx(1, "register sensitive memory cleanup");
+}
+
+static void
+seczero(void)
+{
+	volatile unsigned char *p = (volatile unsigned char *)&sec;
+	size_t i;
+
+	for (i = 0; i < sizeof(sec); i++)
+		p[i] = 0;
+	dbseczero();
 }
 
 static int
@@ -758,6 +787,7 @@ main(int argc, char *argv[])
 
 	protectprocess();
 	secprotect();
+	sigsetup();
 
 #ifdef __OpenBSD__
 	if (pledge("stdio rpath wpath cpath flock tty unveil", NULL) == -1)
