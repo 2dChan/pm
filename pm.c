@@ -832,6 +832,11 @@ main(int argc, char *argv[])
 	int ch, dirfd, flags, res, rw;
 	char name[ENTRY_NAME_MAX_LEN + 1];
 
+	if (setvbuf(stdout, NULL, _IONBF, 0) != 0)
+		errx(1, "failed to disable stdout buffering");
+	if (setvbuf(stdin, NULL, _IONBF, 0) != 0)
+		errx(1, "failed to disable stdin buffering");
+
 	protectprocess();
 	secprotect();
 	sigsetup();
