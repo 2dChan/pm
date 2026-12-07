@@ -6,9 +6,11 @@
 #include <sys/ptrace.h>
 #endif
 #include <sys/resource.h>
+#include <sys/stat.h>
 
 #include <err.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <readpassphrase.h>
 #include <signal.h>
@@ -57,14 +59,16 @@ static int	normalizename(char *);
 static void	entryname(char *, size_t, int, char **);
 static int	derivekey(unsigned char [DB_KEY_LEN],
     const unsigned char [DB_SALT_LEN], int);
-static int	opendb(struct db *, unsigned char [DB_KEY_LEN], int);
-static int	savedb(struct db *, const unsigned char [DB_KEY_LEN]);
-static int	addentry(char *, int);
-static int	getentry(char *, int);
-static int	editentry(char *, int);
-static int	rmentry(char *);
-static int	lsentries(void);
-static int	passwd(void);
+static int	dbpath(char *, size_t);
+static int	opendbdir(int);
+static int	opendb(int, struct db *, unsigned char [DB_KEY_LEN], int);
+static int	savedb(int, struct db *, const unsigned char [DB_KEY_LEN]);
+static int	addentry(int, char *, int);
+static int	getentry(int, char *, int);
+static int	editentry(int, char *, int);
+static int	rmentry(int, char *);
+static int	lsentries(int);
+static int	passwd(int);
 
 static _Noreturn void	usage(void);
 
@@ -313,9 +317,83 @@ fail:
 }
 
 static int
-opendb(struct db *db, unsigned char key[DB_KEY_LEN], int create)
+dbpath(char *path, size_t size)
 {
-	switch (dbread(db)) {
+	const char *dir, *home, *comp;
+	size_t len;
+	int ret;
+
+	dir = getenv("PM_DIR");
+	if (dir != NULL && *dir != '\0') {
+		if (*dir != '/')
+			goto invalid;
+		if (strlcpy(path, dir, size) >= size)
+			goto toolong;
+		len = strlen(path);
+		while (len > 1 && path[len - 1] == '/')
+			path[--len] = '\0';
+		comp = strrchr(path, '/');
+		comp = comp == NULL ? path : comp + 1;
+		if (strcmp(comp, ".") == 0 || strcmp(comp, "..") == 0)
+			goto invalid;
+		return 0;
+	}
+	home = getenv("HOME");
+	if (home == NULL || *home != '/')
+		goto invalid;
+	ret = snprintf(path, size, "%s/.pm", home);
+	if (ret < 0)
+		return -1;
+	if ((size_t)ret >= size)
+		goto toolong;
+	return 0;
+
+toolong:
+	errno = ENAMETOOLONG;
+	return -1;
+invalid:
+	errno = EINVAL;
+	return -1;
+}
+
+static int
+opendbdir(int create)
+{
+	struct stat st;
+	char path[PATH_MAX];
+	int fd, save_errno;
+
+	if (dbpath(path, sizeof(path)) == -1)
+		goto error;
+	if (create && mkdir(path, 0700) == -1 && errno != EEXIST)
+		goto error;
+	fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd == -1)
+		goto error;
+	if (fstat(fd, &st) == -1)
+		goto fail;
+	if (st.st_uid != geteuid() || (st.st_mode & 077) != 0) {
+		errno = EACCES;
+		goto fail;
+	}
+	return fd;
+
+fail:
+	save_errno = errno;
+	close(fd);
+	errno = save_errno;
+error:
+	if (!create && errno == ENOENT)
+		warnx("database not found");
+	else
+		warn("open database directory");
+	return -1;
+}
+
+static int
+opendb(int dirfd, struct db *db, unsigned char key[DB_KEY_LEN], int create)
+{
+	switch (dbread(dirfd, db)) {
 	case -1:
 		warn("read database");
 		return -1;
@@ -344,7 +422,7 @@ opendb(struct db *db, unsigned char key[DB_KEY_LEN], int create)
 }
 
 static int
-savedb(struct db *db, const unsigned char key[DB_KEY_LEN])
+savedb(int dirfd, struct db *db, const unsigned char key[DB_KEY_LEN])
 {
 	int res;
 
@@ -352,7 +430,7 @@ savedb(struct db *db, const unsigned char key[DB_KEY_LEN])
 		warn("encrypt database failed");
 		return -1;
 	}
-	res = dbwrite(db);
+	res = dbwrite(dirfd, db);
 	if (res == -1) {
 		warn("write database");
 		return -1;
@@ -363,23 +441,18 @@ savedb(struct db *db, const unsigned char key[DB_KEY_LEN])
 }
 
 static int
-addentry(char *name, int flags)
+addentry(int dirfd, char *name, int flags)
 {
 	struct entry ent = { 0 };
 	int lockfd, res;
 
-	if ((lockfd = dblock()) == -1) {
+	if ((lockfd = dblock(dirfd)) == -1) {
 		warn("lock database");
 		return 1;
 	}
-	if (sandbox(1) == -1) {
-		warn("sandbox");
-		goto fail;
-	}
 
-	if (opendb(&sec.db, sec.key, 1) == -1)
+	if (opendb(dirfd, &sec.db, sec.key, 1) == -1)
 		goto fail;
-
 	res = dbfind(&sec.db, name);
 	if (res == -1) {
 		warn("search database");
@@ -449,7 +522,7 @@ addentry(char *name, int flags)
 	explicit_bzero(sec.epass, sizeof(sec.epass));
 	explicit_bzero(sec.enote, sizeof(sec.enote));
 
-	if (savedb(&sec.db, sec.key) == -1)
+	if (savedb(dirfd, &sec.db, sec.key) == -1)
 		goto fail;
 	explicit_bzero(sec.key, sizeof(sec.key));
 
@@ -471,20 +544,14 @@ fail:
 }
 
 static int
-getentry(char *name, int flags)
+getentry(int dirfd, char *name, int flags)
 {
 	struct entry ent;
 	int res;
 
-	if (sandbox(0) == -1) {
-		warn("sandbox");
-		return 1;
-	}
-
-	if (opendb(&sec.db, sec.key, 0) == -1)
+	if (opendb(dirfd, &sec.db, sec.key, 0) == -1)
 		goto fail;
 	explicit_bzero(sec.key, sizeof(sec.key));
-
 	res = dbget(&sec.db, name, &ent);
 	if (res == -1) {
 		warn("search database");
@@ -517,23 +584,18 @@ fail:
 }
 
 static int
-editentry(char *name, int flags)
+editentry(int dirfd, char *name, int flags)
 {
 	struct entry ent;
 	int lockfd, res;
 
-	if ((lockfd = dblock()) == -1) {
+	if ((lockfd = dblock(dirfd)) == -1) {
 		warn("lock database");
 		return 1;
 	}
-	if (sandbox(1) == -1) {
-		warn("sandbox");
-		goto fail;
-	}
 
-	if (opendb(&sec.db, sec.key, 0) == -1)
+	if (opendb(dirfd, &sec.db, sec.key, 0) == -1)
 		goto fail;
-
 	res = dbget(&sec.db, name, &ent);
 	if (res == -1) {
 		warn("search database");
@@ -617,7 +679,7 @@ editentry(char *name, int flags)
 	explicit_bzero(sec.epass, sizeof(sec.epass));
 	explicit_bzero(sec.enote, sizeof(sec.enote));
 
-	if (savedb(&sec.db, sec.key) == -1)
+	if (savedb(dirfd, &sec.db, sec.key) == -1)
 		goto fail;
 	explicit_bzero(sec.key, sizeof(sec.key));
 
@@ -639,29 +701,23 @@ fail:
 }
 
 static int
-rmentry(char *name)
+rmentry(int dirfd, char *name)
 {
 	int lockfd, res;
 	char prompt[ENTRY_NAME_MAX_LEN + 32];
 
-	if ((lockfd = dblock()) == -1) {
+	if ((lockfd = dblock(dirfd)) == -1) {
 		warn("lock database");
 		return 1;
 	}
-	if (sandbox(1) == -1) {
-		warn("sandbox");
-		goto fail;
-	}
 
-	if (opendb(&sec.db, sec.key, 0) == -1)
+	if (opendb(dirfd, &sec.db, sec.key, 0) == -1)
 		goto fail;
-
 	snprintf(prompt, sizeof(prompt), "Remove entry '%s'? [y/N] ", name);
 	if (confirm(prompt) == 0) {
 		warnx("entry removal declined");
 		goto fail;
 	}
-
 	res = dbrm(&sec.db, name);
 	if (res == -1) {
 		warn("remove entry");
@@ -672,7 +728,7 @@ rmentry(char *name)
 		goto fail;
 	}
 
-	if (savedb(&sec.db, sec.key) == -1)
+	if (savedb(dirfd, &sec.db, sec.key) == -1)
 		goto fail;
 	explicit_bzero(sec.key, sizeof(sec.key));
 
@@ -691,18 +747,13 @@ fail:
 }
 
 static int
-lsentries(void)
+lsentries(int dirfd)
 {
 	struct field name;
 	size_t off;
 	int res;
 
-	if (sandbox(0) == -1) {
-		warn("sandbox");
-		return 1;
-	}
-
-	res = opendb(&sec.db, sec.key, 0);
+	res = opendb(dirfd, &sec.db, sec.key, 0);
 	explicit_bzero(sec.key, sizeof(sec.key));
 	if (res == -1) {
 		explicit_bzero(sec.db.data, sec.db.len);
@@ -730,26 +781,22 @@ lsentries(void)
 }
 
 static int
-passwd(void)
+passwd(int dirfd)
 {
 	int lockfd;
 
-	if ((lockfd = dblock()) == -1) {
+	if ((lockfd = dblock(dirfd)) == -1) {
 		warn("lock database");
 		return 1;
 	}
-	if (sandbox(1) == -1) {
-		warn("sandbox");
-		goto fail;
-	}
-	if (opendb(&sec.db, sec.key, 0) == -1)
+	if (opendb(dirfd, &sec.db, sec.key, 0) == -1)
 		goto fail;
 	explicit_bzero(sec.key, sizeof(sec.key));
 
 	arc4random_buf(sec.db.header + DB_SALT_OFFSET, DB_SALT_LEN);
 	if (derivekey(sec.key, sec.db.header + DB_SALT_OFFSET, 1) == -1)
 		goto fail;
-	if (savedb(&sec.db, sec.key) == -1)
+	if (savedb(dirfd, &sec.db, sec.key) == -1)
 		goto fail;
 	explicit_bzero(sec.key, sizeof(sec.key));
 
@@ -782,17 +829,13 @@ int
 main(int argc, char *argv[])
 {
 	const char *cmd;
-	int ch, flags;
+	int ch, dirfd, flags, res, rw;
 	char name[ENTRY_NAME_MAX_LEN + 1];
 
 	protectprocess();
 	secprotect();
 	sigsetup();
 
-#ifdef __OpenBSD__
-	if (pledge("stdio rpath wpath cpath flock tty unveil", NULL) == -1)
-		err(1, "pledge");
-#endif
 	if (sodium_init() < 0)
 		errx(1, "failed to initialize libsodium");
 
@@ -827,21 +870,28 @@ main(int argc, char *argv[])
 	argc -= optind;
 	argv += optind;
 
+	rw = strcmp(cmd, "get") != 0 && strcmp(cmd, "ls") != 0;
+	if ((dirfd = opendbdir(rw)) == -1)
+		return 1;
+	if (sandbox(rw) == -1) {
+		warn("sandbox");
+		close(dirfd);
+		return 1;
+	}
+
 	if (strcmp(cmd, "add") == 0) {
 		if (flags & ~FLAG_GENERATE)
 			usage();
 		entryname(name, sizeof(name), argc, argv);
-		return addentry(name, flags);
-	}
-	if (strcmp(cmd, "get") == 0) {
+		res = addentry(dirfd, name, flags);
+	} else if (strcmp(cmd, "get") == 0) {
 		if (flags & ~(FLAG_USR | FLAG_PASS | FLAG_TOTP | FLAG_NOTES))
 			usage();
 		if (flags == 0)
 			flags = FLAG_ALL;
 		entryname(name, sizeof(name), argc, argv);
-		return getentry(name, flags);
-	}
-	if (strcmp(cmd, "edit") == 0) {
+		res = getentry(dirfd, name, flags);
+	} else if (strcmp(cmd, "edit") == 0) {
 		if (flags & ~(FLAG_USR | FLAG_PASS | FLAG_TOTP | FLAG_NOTES |
 		    FLAG_GENERATE))
 			usage();
@@ -850,24 +900,22 @@ main(int argc, char *argv[])
 		if (flags & FLAG_GENERATE)
 			flags |= FLAG_PASS;
 		entryname(name, sizeof(name), argc, argv);
-		return editentry(name, flags);
-	}
-	if (strcmp(cmd, "rm") == 0) {
+		res = editentry(dirfd, name, flags);
+	} else if (strcmp(cmd, "rm") == 0) {
 		if (flags != 0)
 			usage();
 		entryname(name, sizeof(name), argc, argv);
-		return rmentry(name);
-	}
-	if (strcmp(cmd, "ls") == 0) {
+		res = rmentry(dirfd, name);
+	} else if (strcmp(cmd, "ls") == 0) {
 		if (flags != 0 || argc != 0)
 			usage();
-		return lsentries();
-	}
-	if (strcmp(cmd, "passwd") == 0) {
+		res = lsentries(dirfd);
+	} else if (strcmp(cmd, "passwd") == 0) {
 		if (flags != 0 || argc != 0)
 			usage();
-		return passwd();
-	}
-
-	usage();
+		res = passwd(dirfd);
+	} else
+		usage();
+	close(dirfd);
+	return res;
 }

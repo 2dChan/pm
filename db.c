@@ -53,7 +53,6 @@ static int	readfield(const struct db *, size_t *, struct field *);
 static ssize_t	packentry(unsigned char *, size_t, struct entry);
 static int	dbcheck(const struct db *);
 static int	dbscan(const struct db *, struct field, size_t *);
-static int	opendbdir(void);
 static int	checkdbfileat(int, const char *);
 
 static ssize_t
@@ -328,33 +327,6 @@ invalid:
 }
 
 static int
-opendbdir(void)
-{
-	struct stat st;
-	char path[PATH_MAX];
-	int fd, save_errno;
-
-	if (dbpath(path, sizeof(path)) == -1)
-		return -1;
-	fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-	if (fd == -1)
-		return -1;
-	if (fstat(fd, &st) == -1)
-		goto fail;
-	if (st.st_uid != geteuid() || (st.st_mode & 077) != 0) {
-		errno = EACCES;
-		goto fail;
-	}
-	return fd;
-
-fail:
-	save_errno = errno;
-	close(fd);
-	errno = save_errno;
-	return -1;
-}
-
-static int
 checkdbfileat(int dirfd, const char *name)
 {
 	struct stat st;
@@ -401,67 +373,14 @@ dbseczero(void)
 }
 
 int
-dbpath(char *path, size_t size)
-{
-	const char *dir, *home, *comp;
-	size_t len;
-	int ret;
-
-	dir = getenv("PM_DIR");
-	if (dir != NULL && *dir != '\0') {
-		if (*dir != '/')
-			goto invalid;
-		if (strlcpy(path, dir, size) >= size)
-			goto toolong;
-		len = strlen(path);
-		while (len > 1 && path[len - 1] == '/')
-			path[--len] = '\0';
-		comp = strrchr(path, '/');
-		comp = comp == NULL ? path : comp + 1;
-		if (strcmp(comp, ".") == 0 || strcmp(comp, "..") == 0)
-			goto invalid;
-		return 0;
-	}
-	home = getenv("HOME");
-	if (home == NULL || *home != '/')
-		goto invalid;
-	ret = snprintf(path, size, "%s/.pm", home);
-	if (ret < 0)
-		return -1;
-	if ((size_t)ret >= size)
-		goto toolong;
-	return 0;
-
-toolong:
-	errno = ENAMETOOLONG;
-	return -1;
-invalid:
-	errno = EINVAL;
-	return -1;
-}
-
-int
-dblock(void)
+dblock(int dirfd)
 {
 	struct stat st;
-	int dirfd, fd, save_errno;
-	char path[PATH_MAX];
-
-	if (dbpath(path, sizeof(path)) == -1)
-		return -1;
-	if (mkdir(path, 0700) == -1 && errno != EEXIST)
-		return -1;
-	if ((dirfd = opendbdir()) == -1)
-		return -1;
+	int fd, save_errno;
 
 	if ((fd = openat(dirfd, "db.lock", O_RDWR | O_CREAT | O_NONBLOCK |
-	    O_NOFOLLOW | O_CLOEXEC, 0600)) == -1) {
-		save_errno = errno;
-		close(dirfd);
-		errno = save_errno;
+	    O_NOFOLLOW | O_CLOEXEC, 0600)) == -1)
 		return -1;
-	}
-	close(dirfd);
 	if (fstat(fd, &st) == -1)
 		goto fail;
 	if (!S_ISREG(st.st_mode)) {
@@ -593,25 +512,19 @@ dbinit(struct db *db)
  * Return 1 if it is absent, -1 on error, or 0 on success.
  */
 int
-dbread(struct db *db)
+dbread(int dirfd, struct db *db)
 {
 	struct stat st;
 	ssize_t n;
-	int dirfd, fd, save_errno;
+	int fd, save_errno;
 	unsigned char extra;
 
-	if ((dirfd = opendbdir()) == -1)
-		return errno == ENOENT ? 1 : -1;
 	if ((fd = openat(dirfd, "db", O_RDONLY | O_NONBLOCK | O_NOFOLLOW |
 	    O_CLOEXEC)) == -1) {
-		save_errno = errno;
-		close(dirfd);
-		errno = save_errno;
 		if (errno == ENOENT)
 			return 1;
 		return -1;
 	}
-	close(dirfd);
 	if (fstat(fd, &st) == -1)
 		goto fail;
 	if (!S_ISREG(st.st_mode)) {
@@ -667,17 +580,14 @@ fail:
  * Return 0 on success, 1 if directory synchronization fails, or -1 on error.
  */
 int
-dbwrite(const struct db *db)
+dbwrite(int dirfd, const struct db *db)
 {
-	int dirfd, fd, save_errno;
+	int fd, save_errno;
 
 	if (db->len < DB_TAG_LEN || db->len > sizeof(db->data)) {
 		errno = EINVAL;
 		return -1;
 	}
-	if ((dirfd = opendbdir()) == -1)
-		return -1;
-
 	if (checkdbfileat(dirfd, "db") == -1)
 		goto faildir;
 
@@ -695,13 +605,8 @@ dbwrite(const struct db *db)
 		goto failunlink;
 	if (renameat(dirfd, "db.tmp", dirfd, "db") == -1)
 		goto failunlink;
-	if (fsync(dirfd) == -1) {
-		save_errno = errno;
-		close(dirfd);
-		errno = save_errno;
+	if (fsync(dirfd) == -1)
 		return 1;
-	}
-	close(dirfd);
 	return 0;
 
 failfile:
@@ -713,9 +618,6 @@ failunlink:
 	unlinkat(dirfd, "db.tmp", 0);
 	errno = save_errno;
 faildir:
-	save_errno = errno;
-	close(dirfd);
-	errno = save_errno;
 	return -1;
 }
 

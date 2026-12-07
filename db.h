@@ -43,16 +43,15 @@ struct db {
 	size_t		len;
 };
 
-int	dbpath(char *, size_t);
 int	dbsecprotect(void);
 void	dbseczero(void);
-int	dblock(void);
+int	dblock(int);
 int	dbunlock(int);
 int	dbdecrypt(struct db *, const unsigned char [DB_KEY_LEN]);
 int	dbencrypt(struct db *, const unsigned char [DB_KEY_LEN]);
 void	dbinit(struct db *);
-int	dbread(struct db *);
-int	dbwrite(const struct db *);
+int	dbread(int, struct db *);
+int	dbwrite(int, const struct db *);
 int	dbadd(struct db *, struct entry);
 int	dbget(const struct db *, const char *, struct entry *);
 int	dbedit(struct db *, struct entry);
