@@ -75,6 +75,7 @@ static int	passwd(int);
 static _Noreturn void	usage(void);
 
 /* TODO: Implement TOTP support. */
+/* TODO: Support multiline notes. */
 /* TODO: Replace libsodium's Argon2id with a custom implementation. */
 /* TODO: Add readpassphrase to openbsd-compat for Linux. */
 
