@@ -29,7 +29,7 @@ struct entry {
 
 #define DB_SALT_LEN		16
 #define DB_NONCE_LEN		12
-#define DB_CIPHERTEXT_MAX_LEN	(16U * 1024 * 1024)
+#define DB_CIPHERTEXT_MAX_LEN	(4U * 1024 * 1024)
 #define DB_TAG_LEN		16
 
 #define DB_VERSION_OFFSET	(sizeof(DB_MAGIC) - 1)
