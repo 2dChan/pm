@@ -123,7 +123,7 @@ sandbox(int rw)
 	const char *perm;
 	char path[PATH_MAX];
 
-	if (dbpath(path, sizeof(path), "") == -1 ||
+	if (dbpath(path, sizeof(path)) == -1 ||
 	    unveil(path, rw ? "rwc" : "r") == -1 ||
 	    unveil("/dev/tty", "rw") == -1 ||
 	    unveil(NULL, NULL) == -1)

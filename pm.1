@@ -85,7 +85,21 @@ List entry names.
 .It Cm passwd
 Change the database master password.
 .El
+.Sh ENVIRONMENT
+.Bl -tag -width PM_DIR
+.It Ev HOME
+Absolute path to the home directory.
+.It Ev PM_DIR
+Absolute path to the database directory.
+If unset or empty, defaults to
+.Pa ~/.pm .
+The final component must not be
+.Sq \&.
+or
+.Sq \&.. .
+.El
 .Sh FILES
+The default database directory contains the following files:
 .Bl -tag -width ~/.pm/db.lock -compact
 .It Pa ~/.pm/db
 Password database; see
@@ -96,10 +110,8 @@ Lock file for concurrent access to the database.
 Temporary file used when saving the database.
 .El
 .Pp
-The
-.Pa ~/.pm
-directory, database, and lock file must be owned by the effective user,
-have no group or other permission bits set, and not be symbolic links.
+The database directory, database, and lock file must be owned by the effective
+user, have no group or other permission bits set, and not be symbolic links.
 .Sh EXIT STATUS
 .Ex -std
 .Sh SEE ALSO

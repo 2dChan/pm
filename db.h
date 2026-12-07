@@ -43,7 +43,7 @@ struct db {
 	size_t		len;
 };
 
-int	dbpath(char *, size_t, const char *);
+int	dbpath(char *, size_t);
 int	dbsecprotect(void);
 void	dbseczero(void);
 int	dblock(void);

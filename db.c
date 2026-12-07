@@ -334,7 +334,7 @@ opendbdir(void)
 	char path[PATH_MAX];
 	int fd, save_errno;
 
-	if (dbpath(path, sizeof(path), "") == -1)
+	if (dbpath(path, sizeof(path)) == -1)
 		return -1;
 	fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd == -1)
@@ -397,24 +397,43 @@ dbseczero(void)
 }
 
 int
-dbpath(char *path, size_t size, const char *suffix)
+dbpath(char *path, size_t size)
 {
-	const char *home;
+	const char *dir, *home, *comp;
+	size_t len;
 	int ret;
 
-	home = getenv("HOME");
-	if (home == NULL || *home == '\0') {
-		errno = EINVAL;
-		return -1;
+	dir = getenv("PM_DIR");
+	if (dir != NULL && *dir != '\0') {
+		if (*dir != '/')
+			goto invalid;
+		if (strlcpy(path, dir, size) >= size)
+			goto toolong;
+		len = strlen(path);
+		while (len > 1 && path[len - 1] == '/')
+			path[--len] = '\0';
+		comp = strrchr(path, '/');
+		comp = comp == NULL ? path : comp + 1;
+		if (strcmp(comp, ".") == 0 || strcmp(comp, "..") == 0)
+			goto invalid;
+		return 0;
 	}
-	ret = snprintf(path, size, "%s/.pm%s", home, suffix);
+	home = getenv("HOME");
+	if (home == NULL || *home != '/')
+		goto invalid;
+	ret = snprintf(path, size, "%s/.pm", home);
 	if (ret < 0)
 		return -1;
-	if ((size_t)ret >= size) {
-		errno = ENAMETOOLONG;
-		return -1;
-	}
+	if ((size_t)ret >= size)
+		goto toolong;
 	return 0;
+
+toolong:
+	errno = ENAMETOOLONG;
+	return -1;
+invalid:
+	errno = EINVAL;
+	return -1;
 }
 
 int
@@ -424,7 +443,7 @@ dblock(void)
 	int dirfd, fd, save_errno;
 	char path[PATH_MAX];
 
-	if (dbpath(path, sizeof(path), "") == -1)
+	if (dbpath(path, sizeof(path)) == -1)
 		return -1;
 	if (mkdir(path, 0700) == -1 && errno != EEXIST)
 		return -1;
