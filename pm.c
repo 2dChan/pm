@@ -54,8 +54,8 @@ static int	sandbox(int);
 static void	secprotect(void);
 static void	seczero(void);
 static int	confirm(const char *);
-static int	getfield(const char *, char *, size_t);
-static int	writefield(const char *, struct field);
+static int	readfield(const char *, char *, size_t);
+static int	printfield(const char *, struct field);
 static int	genpass(char *, size_t);
 static int	normalizename(char *);
 static void	entryname(char *, size_t, int, char **);
@@ -189,7 +189,7 @@ confirm(const char *prompt)
 }
 
 static int
-getfield(const char *prompt, char *buf, size_t size)
+readfield(const char *prompt, char *buf, size_t size)
 {
 	size_t len;
 	int ch;
@@ -217,8 +217,10 @@ getfield(const char *prompt, char *buf, size_t size)
 }
 
 static int
-writefield(const char *label, struct field field)
+printfield(const char *label, struct field field)
 {
+	if (field.len == 0)
+		return 0;
 	if (writeall(STDOUT_FILENO, label, strlen(label)) == -1 ||
 	    writeall(STDOUT_FILENO, field.data, field.len) == -1 ||
 	    writeall(STDOUT_FILENO, "\n", 1) == -1)
@@ -269,7 +271,7 @@ entryname(char *name, size_t size, int argc, char **argv)
 {
 	if (argc > 1)
 		usage();
-	if (argc == 0 && getfield("Name: ", name, size) == -1)
+	if (argc == 0 && readfield("Name: ", name, size) == -1)
 		err(1, "failed to read entry name");
 	if (argc == 1 && strlcpy(name, argv[0], size) >= size)
 		errx(1, "invalid entry name");
@@ -480,7 +482,7 @@ addentry(int dirfd, char *name, int flags)
 
 	ent.name.data = (const unsigned char *)name;
 	ent.name.len = strlen(name);
-	if (getfield("Username: ", sec.eusr, sizeof(sec.eusr)) == -1) {
+	if (readfield("Username: ", sec.eusr, sizeof(sec.eusr)) == -1) {
 		warn("read username");
 		goto fail;
 	}
@@ -510,7 +512,7 @@ addentry(int dirfd, char *name, int flags)
 		goto fail;
 	}
 	ent.pass.data = (const unsigned char *)sec.epass;
-	if (getfield("Notes: ", sec.enote, sizeof(sec.enote)) == -1) {
+	if (readfield("Notes: ", sec.enote, sizeof(sec.enote)) == -1) {
 		warn("read notes");
 		goto fail;
 	}
@@ -532,7 +534,7 @@ addentry(int dirfd, char *name, int flags)
 	explicit_bzero(sec.enote, sizeof(sec.enote));
 
 	if ((flags & FLAG_GENERATE) &&
-	    writefield("Password: ", ent.pass) == -1) {
+	    printfield("Password: ", ent.pass) == -1) {
 		warn("failed to print password");
 		goto fail;
 	}
@@ -578,16 +580,13 @@ getentry(int dirfd, char *name, int flags)
 		goto fail;
 	}
 
-	if ((flags & FLAG_NAME) && writefield("Name: ", ent.name) == -1)
+	if ((flags & FLAG_NAME) && printfield("Name: ", ent.name) == -1)
 		goto writefail;
-	if ((flags & FLAG_USR) && ent.usr.len != 0 &&
-	    writefield("Username: ", ent.usr) == -1)
+	if ((flags & FLAG_USR) && printfield("Username: ", ent.usr) == -1)
 		goto writefail;
-	if ((flags & FLAG_PASS) && ent.pass.len != 0 &&
-	    writefield("Password: ", ent.pass) == -1)
+	if ((flags & FLAG_PASS) && printfield("Password: ", ent.pass) == -1)
 		goto writefail;
-	if ((flags & FLAG_NOTES) && ent.notes.len != 0 &&
-	    writefield("Notes: ", ent.notes) == -1)
+	if ((flags & FLAG_NOTES) && printfield("Notes: ", ent.notes) == -1)
 		goto writefail;
 	explicit_bzero(sec.db.data, sec.db.len);
 	return 0;
@@ -625,7 +624,7 @@ editentry(int dirfd, char *name, int flags)
 
 	fprintf(stderr, "Empty: keep; '-': clear\n");
 	if (flags & FLAG_USR) {
-		if (getfield("Username: ", sec.eusr, sizeof(sec.eusr)) == -1) {
+		if (readfield("Username: ", sec.eusr, sizeof(sec.eusr)) == -1) {
 			warn("read username");
 			goto fail;
 		}
@@ -642,18 +641,18 @@ editentry(int dirfd, char *name, int flags)
 			warn("generate password");
 			goto fail;
 		}
-		if (writefield("Old password: ", ent.pass) == -1) {
+		if (printfield("Old password: ", ent.pass) == -1) {
 			warn("write old password");
 			goto fail;
 		}
 		ent.pass.data = (const unsigned char *)sec.epass;
 		ent.pass.len = strlen(sec.epass);
-		if (writefield("New password: ", ent.pass) == -1) {
+		if (printfield("New password: ", ent.pass) == -1) {
 			warn("failed to print new password");
 			goto fail;
 		}
 	} else if (flags & FLAG_PASS) {
-		if (writefield("Old password: ", ent.pass) == -1) {
+		if (printfield("Old password: ", ent.pass) == -1) {
 			warn("write old password");
 			goto fail;
 		}
@@ -675,7 +674,7 @@ editentry(int dirfd, char *name, int flags)
 		}
 	}
 	if (flags & FLAG_NOTES) {
-		if (getfield("Notes: ", sec.enote, sizeof(sec.enote)) == -1) {
+		if (readfield("Notes: ", sec.enote, sizeof(sec.enote)) == -1) {
 			warn("read notes");
 			goto fail;
 		}
