@@ -1,4 +1,4 @@
-.Dd December 3, 2026
+.Dd December 9, 2026
 .Dt PM 1
 .Os
 .Sh NAME
@@ -49,7 +49,7 @@ An existing entry cannot be overwritten.
 .It Fl g
 Generate a new password using ASCII letters, digits, and symbols.
 .El
-.It Cm get Op Fl uptn Op Ar name
+.It Cm get Op Fl nptu Op Ar name
 Display the fields of an entry.
 If exactly one field is selected, display it without a label.
 Empty fields are omitted.
@@ -118,14 +118,14 @@ user, have no group or other permission bits set, and not be symbolic links.
 .Sh SEE ALSO
 .Xr pm 5
 .Sh CAVEATS
-A trusted execution environment is assumed, including the terminal, shell, and
-graphical subsystem.
-.Pp
 Entry names supplied on the command line may be recorded in shell history
 or exposed in process listings.
 .Pp
-Displayed entry fields, including passwords, may be retained by the terminal.
+Displayed entry fields, including passwords, may be retained by the terminal
+or terminal multiplexer.
 .Pp
 Sensitive buffers are locked in memory.
-If locking fails, the program exits.
+If locking fails,
+.Nm
+exits.
 The locked-memory limit must allow more than 4 MiB.
