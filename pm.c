@@ -497,21 +497,29 @@ addentry(int dirfd, char *name, int flags)
 			warn("generate password");
 			goto fail;
 		}
-	} else if (readpassphrase("Password: ", sec.epass, sizeof(sec.epass),
-	    RPP_REQUIRE_TTY) == NULL) {
-		warn("read password");
-		goto fail;
+		ent.pass.data = (const unsigned char *)sec.epass;
+		ent.pass.len = strlen(sec.epass);
+		if (printfield("Password: ", ent.pass) == -1) {
+			warn("failed to print password");
+			goto fail;
+		}
+	} else {
+		if (readpassphrase("Password: ", sec.epass, sizeof(sec.epass),
+		    RPP_REQUIRE_TTY) == NULL) {
+			warn("read password");
+			goto fail;
+		}
+		ent.pass.len = strlen(sec.epass);
+		if (ent.pass.len > sizeof(sec.epass) - 2) {
+			warnx("password is too long");
+			goto fail;
+		}
+		if (strcmp(sec.epass, "-") == 0) {
+			warnx("password cannot be \"-\"");
+			goto fail;
+		}
+		ent.pass.data = (const unsigned char *)sec.epass;
 	}
-	ent.pass.len = strlen(sec.epass);
-	if (ent.pass.len > sizeof(sec.epass) - 2) {
-		warnx("password is too long");
-		goto fail;
-	}
-	if (strcmp(sec.epass, "-") == 0) {
-		warnx("password cannot be \"-\"");
-		goto fail;
-	}
-	ent.pass.data = (const unsigned char *)sec.epass;
 	if (readfield("Notes: ", sec.enote, sizeof(sec.enote)) == -1) {
 		warn("read notes");
 		goto fail;
@@ -533,11 +541,6 @@ addentry(int dirfd, char *name, int flags)
 	explicit_bzero(sec.eusr, sizeof(sec.eusr));
 	explicit_bzero(sec.enote, sizeof(sec.enote));
 
-	if ((flags & FLAG_GENERATE) &&
-	    printfield("Password: ", ent.pass) == -1) {
-		warn("failed to print password");
-		goto fail;
-	}
 	explicit_bzero(sec.epass, sizeof(sec.epass));
 
 	if (savedb(dirfd, &sec.db, sec.key) == -1)
