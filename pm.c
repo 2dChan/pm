@@ -42,7 +42,7 @@ static struct {
 	unsigned char key[DB_KEY_LEN];
 	char master[MASTER_MAX_LEN + 2];
 	char master2[MASTER_MAX_LEN + 2];
-	char enote[ENTRY_NOTES_MAX_LEN + 1];
+	char enote[ENTRY_NOTES_MAX_LEN + 2];
 	char epass[ENTRY_PASS_MAX_LEN + 2];
 	char eusr[ENTRY_USR_MAX_LEN + 1];
 } sec;
@@ -55,6 +55,7 @@ static void	secprotect(void);
 static void	seczero(void);
 
 static int	confirm(const char *);
+static int	readnotes(char *, size_t);
 static int	readfield(const char *, char *, size_t);
 static int	printfield(const char *, struct field);
 static int	normalizename(char *);
@@ -78,7 +79,6 @@ static int	passwd(int);
 static _Noreturn void	usage(void);
 
 /* TODO: Implement TOTP support. */
-/* TODO: Support multiline notes. */
 /* TODO: Replace libsodium's Argon2id with a custom implementation. */
 /* TODO: Add readpassphrase to openbsd-compat for Linux. */
 
@@ -192,6 +192,42 @@ confirm(const char *prompt)
 }
 
 static int
+readnotes(char *buf, size_t size)
+{
+	size_t len;
+	int ch;
+
+	fprintf(stderr, "Notes (Ctrl+D to finish):\n");
+	len = 0;
+	while ((ch = fgetc(stdin)) != EOF) {
+		if (len == 0 && ch == '\n')
+			break;
+		if (ch == '\0' || len >= size - 1) {
+			errno = EINVAL;
+			return -1;
+		}
+		buf[len++] = ch;
+	}
+	if (ferror(stdin)) {
+		errno = EIO;
+		return -1;
+	}
+	if (ch == EOF) {
+		if (isatty(STDIN_FILENO) && (len == 0 || buf[len - 1] != '\n'))
+			fputc('\n', stderr);
+		clearerr(stdin);
+	}
+	if (len > 0 && buf[len - 1] == '\n')
+		len--;
+	if (len > ENTRY_NOTES_MAX_LEN) {
+		errno = EINVAL;
+		return -1;
+	}
+	buf[len] = '\0';
+	return 0;
+}
+
+static int
 readfield(const char *prompt, char *buf, size_t size)
 {
 	size_t len;
@@ -211,9 +247,14 @@ readfield(const char *prompt, char *buf, size_t size)
 		}
 		buf[len++] = ch;
 	}
-	if (ferror(stdin) || (ch == EOF && len == 0)) {
+	if (ferror(stdin)) {
 		errno = EIO;
 		return -1;
+	}
+	if (ch == EOF) {
+		if (isatty(STDIN_FILENO))
+			fputc('\n', stderr);
+		clearerr(stdin);
 	}
 	buf[len] = '\0';
 	return 0;
@@ -523,7 +564,7 @@ addentry(int dirfd, char *name, int flags)
 		}
 		ent.pass.data = (const unsigned char *)sec.epass;
 	}
-	if (readfield("Notes: ", sec.enote, sizeof(sec.enote)) == -1) {
+	if (readnotes(sec.enote, sizeof(sec.enote)) == -1) {
 		warn("read notes");
 		goto fail;
 	}
@@ -686,7 +727,7 @@ editentry(int dirfd, char *name, int flags)
 		}
 	}
 	if (flags & FLAG_NOTES) {
-		if (readfield("Notes: ", sec.enote, sizeof(sec.enote)) == -1) {
+		if (readnotes(sec.enote, sizeof(sec.enote)) == -1) {
 			warn("read notes");
 			goto fail;
 		}

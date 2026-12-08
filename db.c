@@ -48,7 +48,7 @@ static const size_t field_limits[FIELD_COUNT] = {
 static ssize_t	readupto(int, unsigned char *, size_t);
 static int	namecmp(struct field, struct field);
 static int	validname(struct field);
-static int	validutf8(struct field);
+static int	validutf8(struct field, int);
 static int	readfield(const struct db *, size_t *, struct field *);
 static ssize_t	packentry(unsigned char *, size_t, struct entry);
 static int	dbcheck(const struct db *);
@@ -114,15 +114,20 @@ validname(struct field f)
 	return 1;
 }
 
-/* Accept valid UTF-8 without control characters or line separators. */
+/*
+ * Validate UTF-8 and reject control characters and line separators.
+ * Allow newlines and tabs when multiline is set.
+ */
 static int
-validutf8(struct field f)
+validutf8(struct field f, int multiline)
 {
 	size_t i, n;
 	unsigned int ch, min;
 
 	for (i = 0; i < f.len;) {
 		ch = f.data[i++];
+		if (multiline && (ch == '\n' || ch == '\t'))
+			continue;
 		if (ch < 0x80)
 			goto checkctrl;
 		if (ch >= 0xc2 && ch <= 0xdf) {
@@ -199,7 +204,8 @@ packentry(unsigned char *data, size_t size, struct entry e)
 	}
 	if (!validname(e.name))
 		goto invalid;
-	if (!validutf8(e.usr) || !validutf8(e.pass) || !validutf8(e.notes)) {
+	if (!validutf8(e.usr, 0) || !validutf8(e.pass, 0) ||
+	    !validutf8(e.notes, 1)) {
 		errno = EILSEQ;
 		return -1;
 	}
@@ -233,6 +239,7 @@ dbcheck(const struct db *db)
 {
 	struct field curr, prev = { NULL, 0 };
 	size_t i, off;
+	int multiline;
 
 	if (db->len > DB_CIPHERTEXT_MAX_LEN) {
 		errno = EFBIG;
@@ -252,7 +259,8 @@ dbcheck(const struct db *db)
 				return -1;
 			if (curr.len > field_limits[i])
 				goto invalid;
-			if (i != FIELD_TOTP && !validutf8(curr))
+			multiline = i == FIELD_NOTES;
+			if (i != FIELD_TOTP && !validutf8(curr, multiline))
 				goto invalid;
 		}
 	}
