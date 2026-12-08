@@ -887,8 +887,8 @@ main(int argc, char *argv[])
 		case 'g':
 			flags |= FLAG_GENERATE;
 			break;
-		case 'u':
-			flags |= FLAG_USR;
+		case 'n':
+			flags |= FLAG_NOTES;
 			break;
 		case 'p':
 			flags |= FLAG_PASS;
@@ -896,8 +896,8 @@ main(int argc, char *argv[])
 		case 't':
 			flags |= FLAG_TOTP;
 			break;
-		case 'n':
-			flags |= FLAG_NOTES;
+		case 'u':
+			flags |= FLAG_USR;
 			break;
 		default:
 			usage();
@@ -950,6 +950,7 @@ main(int argc, char *argv[])
 		res = passwd(dirfd);
 	} else
 		usage();
+
 	close(dirfd);
 	return res;
 }
