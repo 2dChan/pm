@@ -46,8 +46,7 @@ If the database does not exist, create it.
 An existing entry cannot be overwritten.
 .Bl -tag -width Ds
 .It Fl g
-Generate a 32-character password using ASCII letters, digits, and symbols.
-Display the generated password.
+Generate a new password using ASCII letters, digits, and symbols.
 .El
 .It Cm get Op Fl uptn Op Ar name
 Display the fields of an entry.
@@ -64,10 +63,10 @@ Display the notes.
 .El
 .It Cm edit Op Fl gnptu Op Ar name
 Edit an existing entry.
+Display the old password before editing the password.
 .Bl -tag -width Ds
 .It Fl g
-Generate a 32-character password using ASCII letters, digits, and symbols.
-Display the old and new passwords.
+Generate a new password using ASCII letters, digits, and symbols.
 .It Fl u
 Edit the username.
 .It Fl p

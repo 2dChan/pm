@@ -623,7 +623,7 @@ editentry(int dirfd, char *name, int flags)
 		goto fail;
 	}
 
-	fprintf(stderr, "Empty: keep, '-': clear\n");
+	fprintf(stderr, "Empty: keep; '-': clear\n");
 	if (flags & FLAG_USR) {
 		if (getfield("Username: ", sec.eusr, sizeof(sec.eusr)) == -1) {
 			warn("read username");
@@ -637,26 +637,36 @@ editentry(int dirfd, char *name, int flags)
 				ent.usr.len = strlen(sec.eusr);
 		}
 	}
-	if (flags & FLAG_PASS) {
-		if (flags & FLAG_GENERATE) {
-			if (genpass(sec.epass, sizeof(sec.epass)) == -1) {
-				warn("generate password");
-				goto fail;
-			}
-			if (writefield("Old password: ", ent.pass) == -1) {
-				warn("write old password");
-				goto fail;
-			}
-		} else if (readpassphrase("Password: ", sec.epass,
+	if (flags & FLAG_GENERATE) {
+		if (genpass(sec.epass, sizeof(sec.epass)) == -1) {
+			warn("generate password");
+			goto fail;
+		}
+		if (writefield("Old password: ", ent.pass) == -1) {
+			warn("write old password");
+			goto fail;
+		}
+		ent.pass.data = (const unsigned char *)sec.epass;
+		ent.pass.len = strlen(sec.epass);
+		if (writefield("New password: ", ent.pass) == -1) {
+			warn("failed to print new password");
+			goto fail;
+		}
+	} else if (flags & FLAG_PASS) {
+		if (writefield("Old password: ", ent.pass) == -1) {
+			warn("write old password");
+			goto fail;
+		}
+		if (readpassphrase("New password: ", sec.epass,
 		    sizeof(sec.epass), RPP_REQUIRE_TTY) == NULL) {
 			warn("read password");
 			goto fail;
 		}
+		if (strlen(sec.epass) > sizeof(sec.epass) - 2) {
+			warnx("password is too long");
+			goto fail;
+		}
 		if (sec.epass[0] != '\0') {
-			if (strlen(sec.epass) > sizeof(sec.epass) - 2) {
-				warnx("password is too long");
-				goto fail;
-			}
 			ent.pass.data = (const unsigned char *)sec.epass;
 			if (strcmp(sec.epass, "-") == 0)
 				ent.pass.len = 0;
@@ -693,11 +703,6 @@ editentry(int dirfd, char *name, int flags)
 	explicit_bzero(sec.eusr, sizeof(sec.eusr));
 	explicit_bzero(sec.enote, sizeof(sec.enote));
 
-	if ((flags & FLAG_GENERATE) &&
-	    writefield("New password: ", ent.pass) == -1) {
-		warn("failed to print new password");
-		goto fail;
-	}
 	explicit_bzero(sec.epass, sizeof(sec.epass));
 
 	if (savedb(dirfd, &sec.db, sec.key) == -1)
@@ -923,8 +928,6 @@ main(int argc, char *argv[])
 			usage();
 		if (flags == 0)
 			flags = FLAG_ALL;
-		if (flags & FLAG_GENERATE)
-			flags |= FLAG_PASS;
 		entryname(name, sizeof(name), argc, argv);
 		res = editentry(dirfd, name, flags);
 	} else if (strcmp(cmd, "rm") == 0) {
