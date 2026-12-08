@@ -1,12 +1,12 @@
 #include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
 #ifdef __APPLE__
 #include <sys/ptrace.h>
 #endif
-#include <sys/resource.h>
-#include <sys/stat.h>
 
 #include <err.h>
 #include <errno.h>
