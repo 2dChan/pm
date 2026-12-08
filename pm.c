@@ -34,7 +34,7 @@
 #define FLAG_NOTES	(1 << 3)
 #define FLAG_NAME	(1 << 4)
 #define FLAG_GENERATE	(1 << 5)
-#define	FLAG_ALL	(FLAG_USR | FLAG_PASS | FLAG_TOTP | \
+#define	FLAG_ALL_FIELDS	(FLAG_USR | FLAG_PASS | FLAG_TOTP | \
 			    FLAG_NOTES | FLAG_NAME)
 
 static struct {
@@ -571,7 +571,8 @@ static int
 getentry(int dirfd, char *name, int flags)
 {
 	struct entry ent;
-	int res;
+	const char *p;
+	int res, single;
 
 	if (opendb(dirfd, &sec.db, sec.key, 0) == -1)
 		goto fail;
@@ -586,13 +587,18 @@ getentry(int dirfd, char *name, int flags)
 		goto fail;
 	}
 
-	if ((flags & FLAG_NAME) && printfield("Name: ", ent.name) == -1)
+	single = flags != 0 && (flags & (flags - 1)) == 0;
+	p = single ? "" : "Name: ";
+	if ((flags & FLAG_NAME) && printfield(p, ent.name) == -1)
 		goto writefail;
-	if ((flags & FLAG_USR) && printfield("Username: ", ent.usr) == -1)
+	p = single ? "" : "Username: ";
+	if ((flags & FLAG_USR) && printfield(p, ent.usr) == -1)
 		goto writefail;
-	if ((flags & FLAG_PASS) && printfield("Password: ", ent.pass) == -1)
+	p = single ? "" : "Password: ";
+	if ((flags & FLAG_PASS) && printfield(p, ent.pass) == -1)
 		goto writefail;
-	if ((flags & FLAG_NOTES) && printfield("Notes: ", ent.notes) == -1)
+	p = single ? "" : "Notes: ";
+	if ((flags & FLAG_NOTES) && printfield(p, ent.notes) == -1)
 		goto writefail;
 	explicit_bzero(sec.db.data, sec.db.len);
 	return 0;
@@ -924,7 +930,7 @@ main(int argc, char *argv[])
 		if (flags & ~(FLAG_USR | FLAG_PASS | FLAG_TOTP | FLAG_NOTES))
 			usage();
 		if (flags == 0)
-			flags = FLAG_ALL;
+			flags = FLAG_ALL_FIELDS;
 		entryname(name, sizeof(name), argc, argv);
 		res = getentry(dirfd, name, flags);
 	} else if (strcmp(cmd, "edit") == 0) {
@@ -932,7 +938,7 @@ main(int argc, char *argv[])
 		    FLAG_GENERATE))
 			usage();
 		if (flags == 0)
-			flags = FLAG_ALL;
+			flags = FLAG_ALL_FIELDS;
 		entryname(name, sizeof(name), argc, argv);
 		res = editentry(dirfd, name, flags);
 	} else if (strcmp(cmd, "rm") == 0) {
