@@ -47,24 +47,27 @@ static struct {
 	char eusr[ENTRY_USR_MAX_LEN + 1];
 } sec;
 
-static void	sigsetup(void);
 static void	sigexit(int);
+static void	sigsetup(void);
 static void	protectprocess(void);
 static int	sandbox(int);
 static void	secprotect(void);
 static void	seczero(void);
+
 static int	confirm(const char *);
 static int	readfield(const char *, char *, size_t);
 static int	printfield(const char *, struct field);
-static int	genpass(char *, size_t);
 static int	normalizename(char *);
 static void	entryname(char *, size_t, int, char **);
+
+static int	genpass(char *, size_t);
 static int	derivekey(unsigned char [DB_KEY_LEN],
     const unsigned char [DB_SALT_LEN], int);
 static int	dbpath(char *, size_t);
 static int	opendbdir(int);
 static int	opendb(int, struct db *, unsigned char [DB_KEY_LEN], int);
 static int	savedb(int, struct db *, const unsigned char [DB_KEY_LEN]);
+
 static int	addentry(int, char *, int);
 static int	getentry(int, char *, int);
 static int	editentry(int, char *, int);
@@ -229,24 +232,6 @@ printfield(const char *label, struct field field)
 }
 
 static int
-genpass(char *pass, size_t size)
-{
-	static const char chars[] =
-	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	    "!@#$%^&*()-_=+[]{}:,.?;~";
-	size_t i;
-
-	if (size <= GENERATED_PASS_LEN) {
-		errno = EINVAL;
-		return -1;
-	}
-	for (i = 0; i < GENERATED_PASS_LEN; i++)
-		pass[i] = chars[arc4random_uniform(sizeof(chars) - 1)];
-	pass[i] = '\0';
-	return 0;
-}
-
-static int
 normalizename(char *name)
 {
 	unsigned char *p;
@@ -278,6 +263,24 @@ entryname(char *name, size_t size, int argc, char **argv)
 
 	if (!normalizename(name))
 		errx(1, "invalid entry name");
+}
+
+static int
+genpass(char *pass, size_t size)
+{
+	static const char chars[] =
+	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	    "!@#$%^&*()-_=+[]{}:,.?;~";
+	size_t i;
+
+	if (size <= GENERATED_PASS_LEN) {
+		errno = EINVAL;
+		return -1;
+	}
+	for (i = 0; i < GENERATED_PASS_LEN; i++)
+		pass[i] = chars[arc4random_uniform(sizeof(chars) - 1)];
+	pass[i] = '\0';
+	return 0;
 }
 
 static int
