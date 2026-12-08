@@ -117,11 +117,14 @@ user, have no group or other permission bits set, and not be symbolic links.
 .Sh SEE ALSO
 .Xr pm 5
 .Sh CAVEATS
-.Nm
-locks sensitive buffers in memory and exits if locking fails.
-The locked-memory limit must allow more than 4 MiB.
+A trusted execution environment is assumed, including the terminal, shell, and
+graphical subsystem.
 .Pp
 Entry names supplied on the command line may be recorded in shell history
 or exposed in process listings.
 .Pp
-Displayed entry fields may be retained by the terminal.
+Displayed entry fields, including passwords, may be retained by the terminal.
+.Pp
+Sensitive buffers are locked in memory.
+If locking fails, the program exits.
+The locked-memory limit must allow more than 4 MiB.
